@@ -588,11 +588,6 @@ exports.calcularfrete = onCall(
                 "Falha ao conectar com a transportadora. Tente novamente."
             );
         }
-            throw new HttpsError(
-                "internal",
-                "Falha ao conectar com a transportadora. Tente novamente."
-            );
-        
     }
 );
 
