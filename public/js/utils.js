@@ -77,27 +77,53 @@ export function escapeHTML(value) {
 }
 
 export function showToast(message, type = 'info') {
-    if (typeof Swal === 'undefined') {
-        console.error('SweetAlert2 is not loaded. Please include it in your HTML.');
-        alert(message); // Fallback to a simple alert
-        return;
+    const existingToast = document.querySelector('.olomi-toast');
+
+    if (existingToast) {
+        existingToast.remove();
     }
 
-    const Toast = Swal.mixin({
-        toast: true,
-        position: 'top-end',
-        showConfirmButton: false,
-        timer: 3000,
-        timerProgressBar: true,
-        didOpen: (toast) => {
-            toast.addEventListener('mouseenter', Swal.stopTimer);
-            toast.addEventListener('mouseleave', Swal.resumeTimer);
-        }
+    const toast = document.createElement('div');
+    toast.className = `olomi-toast olomi-toast-${type}`;
+
+    toast.innerHTML = `
+        <div class="olomi-toast-content">
+            <div class="olomi-toast-message">
+                ${escapeHTML(String(message))}
+            </div>
+        </div>
+
+        <button
+            type="button"
+            class="olomi-toast-close"
+            aria-label="Fechar notificação"
+        >
+            ×
+        </button>
+    `;
+
+    document.body.appendChild(toast);
+
+    const closeButton = toast.querySelector('.olomi-toast-close');
+
+    const removeToast = () => {
+        toast.classList.add('olomi-toast-closing');
+
+        setTimeout(() => {
+            toast.remove();
+        }, 250);
+    };
+
+    closeButton.addEventListener('click', removeToast);
+
+    requestAnimationFrame(() => {
+        toast.classList.add('olomi-toast-visible');
     });
 
-    Toast.fire({
-        icon: type,
-        title: message
+    const autoCloseTimer = setTimeout(removeToast, 3500);
+
+    toast.addEventListener('mouseenter', () => {
+        clearTimeout(autoCloseTimer);
     });
 }
 

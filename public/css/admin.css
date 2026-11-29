@@ -3382,7 +3382,7 @@ a {
     }
 
 
-    .coupons-toolbar-actions>* {
+    .coupons-toolbar-actions > * {
         width: 100%;
     }
 
@@ -3407,4 +3407,130 @@ a {
         flex-direction: column;
     }
 
+}
+
+/* ==========================================================
+   OLOMI — TOAST NOTIFICATIONS
+   ========================================================== */
+
+.olomi-toast {
+    position: fixed;
+    top: 24px;
+    right: 24px;
+    z-index: 99999;
+
+    display: flex;
+    align-items: center;
+
+    width: min(390px, calc(100vw - 32px));
+
+    padding: 16px 18px;
+
+    background: #f8f3ea;
+    color: #2b2438;
+
+    border: 1px solid rgba(43, 36, 56, 0.12);
+    border-radius: 10px;
+
+    box-shadow:
+        0 10px 30px rgba(43, 36, 56, 0.10);
+
+    font-family: inherit;
+
+    opacity: 0;
+    transform: translateY(-12px);
+
+    transition:
+        opacity 0.25s ease,
+        transform 0.25s ease;
+}
+
+.olomi-toast-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.olomi-toast-content {
+    flex: 1;
+    min-width: 0;
+}
+
+.olomi-toast-message {
+    color: inherit;
+
+    font-size: 0.92rem;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+.olomi-toast-close {
+    flex: 0 0 auto;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 28px;
+    height: 28px;
+
+    margin-left: 14px;
+    padding: 0;
+
+    border: 0;
+    border-radius: 50%;
+
+    background: transparent;
+    color: rgba(43, 36, 56, 0.45);
+
+    font-family: inherit;
+    font-size: 1.25rem;
+    line-height: 1;
+
+    cursor: pointer;
+
+    transition:
+        background-color 0.2s ease,
+        color 0.2s ease;
+}
+
+.olomi-toast-close:hover {
+    background: rgba(43, 36, 56, 0.07);
+    color: #2b2438;
+}
+
+/* Tipos */
+
+.olomi-toast-success {
+    border-color: rgba(210, 246, 71, 0.75);
+}
+
+.olomi-toast-error {
+    border-color: rgba(224, 93, 57, 0.55);
+}
+
+.olomi-toast-warning {
+    border-color: rgba(224, 93, 57, 0.35);
+}
+
+.olomi-toast-info {
+    border-color: rgba(43, 36, 56, 0.12);
+}
+
+/* Saída */
+
+.olomi-toast-closing {
+    opacity: 0;
+    transform: translateY(-8px);
+}
+
+/* Mobile */
+
+@media (max-width: 600px) {
+    .olomi-toast {
+        top: 16px;
+        right: 16px;
+        left: 16px;
+
+        width: auto;
+    }
 }
