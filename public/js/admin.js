@@ -184,6 +184,39 @@ const newProductButtonEl =
 const productEditorTitleEl =
     document.getElementById('product-editor-title');
 
+const customersLoadingEl =
+    document.getElementById('customers-loading');
+
+const customersEmptyEl =
+    document.getElementById('customers-empty');
+
+const customersTableWrapperEl =
+    document.getElementById('customers-table-wrapper');
+
+const customersTableBodyEl =
+    document.getElementById('customers-table-body');
+
+const customersSearchEl =
+    document.getElementById('customers-search');
+
+const refreshCustomersEl =
+    document.getElementById('refresh-customers');
+
+const customerDetailsEl =
+    document.getElementById('customer-details');
+
+const customerDetailsNameEl =
+    document.getElementById('customer-details-name');
+
+const customerDetailsEmailEl =
+    document.getElementById('customer-details-email');
+
+const customerDetailsBodyEl =
+    document.getElementById('customer-details-body');
+
+const closeCustomerDetailsEl =
+    document.getElementById('close-customer-details');
+
 
 /* =========================================================
    UTILITÁRIOS
@@ -2231,6 +2264,83 @@ if (refreshOrdersEl) {
 
 }
 
+if (customersSearchEl) {
+
+    customersSearchEl.addEventListener(
+        'input',
+        filterAdminCustomers
+    );
+
+}
+
+
+if (refreshCustomersEl) {
+
+    refreshCustomersEl.addEventListener(
+        'click',
+        loadCustomers
+    );
+
+}
+
+
+if (customersTableBodyEl) {
+
+    customersTableBodyEl.addEventListener(
+        'click',
+        event => {
+
+            const button =
+                event.target.closest(
+                    '[data-customer-action]'
+                );
+
+
+            if (!button) {
+                return;
+            }
+
+
+            const action =
+                button.dataset.customerAction;
+
+
+            const customerId =
+                button.dataset.customerId;
+
+
+            if (
+                action === 'view' &&
+                customerId
+            ) {
+
+                openCustomerDetails(
+                    customerId
+                );
+
+            }
+
+        }
+    );
+
+}
+
+
+if (closeCustomerDetailsEl) {
+
+    closeCustomerDetailsEl.addEventListener(
+        'click',
+        () => {
+
+            if (customerDetailsEl) {
+                customerDetailsEl.hidden = true;
+            }
+
+        }
+    );
+
+}
+
 if (productsTableBodyEl) {
 
     productsTableBodyEl.addEventListener(
@@ -4128,6 +4238,511 @@ function getTimestampValue(timestamp) {
 
 }
 
+/* =========================================================
+   CLIENTES
+   ========================================================= */
+
+let adminCustomers = [];
+
+
+async function loadCustomers() {
+
+    if (!customersTableBodyEl) {
+        return;
+    }
+
+    if (customerDetailsEl) {
+        customerDetailsEl.hidden = true;
+    }
+
+    if (customersLoadingEl) {
+        customersLoadingEl.hidden = false;
+    }
+
+    if (customersEmptyEl) {
+        customersEmptyEl.hidden = true;
+    }
+
+    if (customersTableWrapperEl) {
+        customersTableWrapperEl.hidden = true;
+    }
+
+    try {
+
+        const snapshot =
+            await getDocs(
+                collection(
+                    db,
+                    'users'
+                )
+            );
+
+
+        adminCustomers =
+            snapshot.docs.map(
+                document => ({
+                    id: document.id,
+                    ...document.data()
+                })
+            );
+
+
+        renderCustomersTable(
+            adminCustomers
+        );
+
+        updateCustomerStats(
+            adminCustomers
+        );
+
+    } catch (error) {
+
+        console.error(
+            'Erro ao carregar clientes:',
+            error
+        );
+
+        if (customersLoadingEl) {
+            customersLoadingEl.hidden = true;
+        }
+
+        if (customersEmptyEl) {
+
+            customersEmptyEl.hidden = false;
+
+            customersEmptyEl.textContent =
+                'Não foi possível carregar os clientes.';
+
+        }
+
+    }
+
+}
+
+
+function renderCustomersTable(customers) {
+
+    if (!customersTableBodyEl) {
+        return;
+    }
+
+
+    if (customersLoadingEl) {
+        customersLoadingEl.hidden = true;
+    }
+
+
+    if (!customers.length) {
+
+        customersTableBodyEl.innerHTML = '';
+
+        if (customersTableWrapperEl) {
+            customersTableWrapperEl.hidden = true;
+        }
+
+        if (customersEmptyEl) {
+
+            customersEmptyEl.hidden = false;
+
+            customersEmptyEl.textContent =
+                'Nenhum cliente encontrado.';
+
+        }
+
+        return;
+
+    }
+
+
+    if (customersEmptyEl) {
+        customersEmptyEl.hidden = true;
+    }
+
+
+    if (customersTableWrapperEl) {
+        customersTableWrapperEl.hidden = false;
+    }
+
+
+    const sortedCustomers =
+        [...customers].sort(
+            (a, b) => {
+
+                const nameA =
+                    String(
+                        a.name || ''
+                    ).toLowerCase();
+
+                const nameB =
+                    String(
+                        b.name || ''
+                    ).toLowerCase();
+
+                return nameA.localeCompare(
+                    nameB,
+                    'pt-BR'
+                );
+
+            }
+        );
+
+
+    customersTableBodyEl.innerHTML =
+        sortedCustomers
+            .map(customer => {
+
+                const name =
+                    customer.name ||
+                    'Cliente sem nome';
+
+
+                const email =
+                    customer.email ||
+                    'Não informado';
+
+
+                const phone =
+                    customer.phone ||
+                    'Não informado';
+
+
+                const city =
+                    customer.address?.city ||
+                    '';
+
+
+                const state =
+                    customer.address?.state ||
+                    '';
+
+
+                const location =
+                    [city, state]
+                        .filter(Boolean)
+                        .join(' - ') ||
+                    'Não informado';
+
+
+                return `
+
+                    <tr>
+
+                        <td>
+
+                            <div class="customer-table-name">
+
+                                <div class="customer-avatar">
+                                    ${escapeHTML(
+                    getInitial(
+                        name,
+                        email
+                    )
+                )}
+                                </div>
+
+
+                                <div>
+
+                                    <strong>
+                                        ${escapeHTML(
+                    name
+                )}
+                                    </strong>
+
+                                    <span>
+                                        ID: ${escapeHTML(
+                    customer.id
+                )}
+                                    </span>
+
+                                </div>
+
+                            </div>
+
+                        </td>
+
+
+                        <td>
+                            ${escapeHTML(
+                    email
+                )}
+                        </td>
+
+
+                        <td>
+                            ${escapeHTML(
+                    phone
+                )}
+                        </td>
+
+
+                        <td>
+                            ${escapeHTML(
+                    location
+                )}
+                        </td>
+
+
+                        <td>
+
+                            <div class="table-actions">
+
+                                <button
+                                    type="button"
+                                    class="table-action-button"
+                                    data-customer-action="view"
+                                    data-customer-id="${escapeHTML(
+                    customer.id
+                )}"
+                                >
+                                    Ver cliente
+                                </button>
+
+                            </div>
+
+                        </td>
+
+                    </tr>
+
+                `;
+
+            })
+            .join('');
+
+}
+
+
+function filterAdminCustomers() {
+
+    if (!customersSearchEl) {
+        return;
+    }
+
+
+    const term =
+        customersSearchEl.value
+            .trim()
+            .toLowerCase();
+
+
+    if (!term) {
+
+        renderCustomersTable(
+            adminCustomers
+        );
+
+        return;
+
+    }
+
+
+    const filtered =
+        adminCustomers.filter(
+            customer => {
+
+                const name =
+                    String(
+                        customer.name || ''
+                    ).toLowerCase();
+
+
+                const email =
+                    String(
+                        customer.email || ''
+                    ).toLowerCase();
+
+
+                const phone =
+                    String(
+                        customer.phone || ''
+                    ).toLowerCase();
+
+
+                const city =
+                    String(
+                        customer.address?.city || ''
+                    ).toLowerCase();
+
+
+                return (
+                    name.includes(term) ||
+                    email.includes(term) ||
+                    phone.includes(term) ||
+                    city.includes(term)
+                );
+
+            }
+        );
+
+
+    renderCustomersTable(
+        filtered
+    );
+
+}
+
+
+function openCustomerDetails(customerId) {
+
+    const customer =
+        adminCustomers.find(
+            item =>
+                item.id === customerId
+        );
+
+
+    if (!customer) {
+
+        console.error(
+            'Cliente não encontrado:',
+            customerId
+        );
+
+        return;
+
+    }
+
+
+    if (!customerDetailsEl) {
+        return;
+    }
+
+
+    const name =
+        customer.name ||
+        'Cliente sem nome';
+
+
+    const email =
+        customer.email ||
+        'Não informado';
+
+
+    const phone =
+        customer.phone ||
+        'Não informado';
+
+
+    const address =
+        customer.address ||
+        {};
+
+
+    const formattedAddress =
+        formatOrderAddress(
+            address
+        );
+
+
+    if (customerDetailsNameEl) {
+
+        customerDetailsNameEl.textContent =
+            name;
+
+    }
+
+
+    if (customerDetailsEmailEl) {
+
+        customerDetailsEmailEl.textContent =
+            email;
+
+    }
+
+
+    if (customerDetailsBodyEl) {
+
+        customerDetailsBodyEl.innerHTML = `
+
+            <div class="customer-detail-grid">
+
+                <div class="customer-detail-section">
+
+                    <span class="card-kicker">
+                        CONTATO
+                    </span>
+
+                    <h4>
+                        Dados de contato
+                    </h4>
+
+                    <p>
+                        <strong>
+                            E-mail:
+                        </strong>
+
+                        ${escapeHTML(
+            email
+        )}
+                    </p>
+
+                    <p>
+                        <strong>
+                            Telefone:
+                        </strong>
+
+                        ${escapeHTML(
+            phone
+        )}
+                    </p>
+
+                </div>
+
+
+                <div class="customer-detail-section">
+
+                    <span class="card-kicker">
+                        ENDEREÇO
+                    </span>
+
+                    <h4>
+                        Endereço de entrega
+                    </h4>
+
+                    <p>
+                        ${escapeHTML(
+            formattedAddress
+        )}
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="customer-detail-section">
+
+                <span class="card-kicker">
+                    IDENTIFICAÇÃO
+                </span>
+
+                <p>
+                    <strong>
+                        ID do usuário:
+                    </strong>
+
+                    ${escapeHTML(
+            customer.id
+        )}
+                </p>
+
+            </div>
+
+        `;
+
+    }
+
+
+    customerDetailsEl.hidden = false;
+
+
+    customerDetailsEl.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+    });
+
+}
+
 
 /* =========================================================
    NAVEGAÇÃO
@@ -4394,6 +5009,8 @@ async function refreshDashboard() {
 
         await loadOrders();
 
+        await loadCustomers();
+
         if (loadingEl) {
         loadingEl.hidden = true;
     }
@@ -4495,6 +5112,10 @@ async function initializeAdmin(user) {
         await loadOrders();
 
         console.log('[ADMIN] 9.5. loadOrders concluído.');
+
+        await loadCustomers();
+
+        console.log('[ADMIN] 9.6. loadCustomers concluído.');
 
         if (loadingEl) {
             loadingEl.hidden = true;

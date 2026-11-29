@@ -1108,51 +1108,163 @@
             <!-- =================================================
                  CLIENTES
                  ================================================= -->
-
+            
             <section id="section-customers" class="admin-section" data-section-content="customers" hidden>
-
+            
                 <div class="section-intro">
-
+            
                     <div>
-
+            
                         <span class="section-kicker">
                             CRM
                         </span>
-
+            
                         <h2>
                             Clientes
                         </h2>
-
+            
                         <p>
                             Consulte os clientes cadastrados na Olomi.
                         </p>
-
+            
                     </div>
-
+            
                 </div>
-
-
-                <div class="admin-card">
-
-                    <div id="customers-content" class="section-placeholder">
-
-                        <div class="placeholder-icon">
-                            ♙
+            
+            
+                <div class="admin-card customers-card">
+            
+                    <div class="customers-toolbar">
+            
+                        <div class="customers-toolbar-info">
+            
+                            <span class="card-kicker">
+                                CLIENTES
+                            </span>
+            
+                            <h3>
+                                Clientes cadastrados
+                            </h3>
+            
+                            <p>
+                                Consulte os dados de contato e endereço dos clientes.
+                            </p>
+            
                         </div>
-
-                        <h3>
-                            Gestão de clientes
-                        </h3>
-
-                        <p>
-                            A estrutura está pronta. Vamos implementar
-                            a listagem dos clientes na próxima etapa.
-                        </p>
-
+            
+            
+                        <div class="customers-toolbar-actions">
+            
+                            <label class="admin-search" for="customers-search">
+            
+                                <span aria-hidden="true">
+                                    ⌕
+                                </span>
+            
+                                <input type="search" id="customers-search" placeholder="Buscar cliente..." autocomplete="off">
+            
+                            </label>
+            
+            
+                            <button type="button" class="secondary-button" id="refresh-customers">
+                                ↻ Atualizar
+                            </button>
+            
+                        </div>
+            
                     </div>
-
+            
+            
+                    <div id="customers-loading" class="table-loading" hidden>
+                        Carregando clientes...
+                    </div>
+            
+            
+                    <div id="customers-empty" class="empty-table" hidden>
+                        Nenhum cliente encontrado.
+                    </div>
+            
+            
+                    <div id="customers-table-wrapper" class="admin-table-wrapper" hidden>
+            
+                        <table class="admin-table">
+            
+                            <thead>
+            
+                                <tr>
+            
+                                    <th>
+                                        Cliente
+                                    </th>
+            
+                                    <th>
+                                        E-mail
+                                    </th>
+            
+                                    <th>
+                                        Telefone
+                                    </th>
+            
+                                    <th>
+                                        Cidade / UF
+                                    </th>
+            
+                                    <th>
+                                        Ações
+                                    </th>
+            
+                                </tr>
+            
+                            </thead>
+            
+            
+                            <tbody id="customers-table-body">
+                            </tbody>
+            
+                        </table>
+            
+                    </div>
+            
                 </div>
-
+            
+            
+                <!-- =================================================
+                     DETALHES DO CLIENTE
+                     ================================================= -->
+            
+                <div id="customer-details" class="admin-card customer-details-card" hidden>
+            
+                    <div class="customer-details-header">
+            
+                        <div>
+            
+                            <span class="card-kicker">
+                                CLIENTE
+                            </span>
+            
+                            <h3 id="customer-details-name">
+                                Cliente
+                            </h3>
+            
+                            <p id="customer-details-email">
+                                —
+                            </p>
+            
+                        </div>
+            
+            
+                        <button type="button" class="secondary-button" id="close-customer-details">
+                            Fechar
+                        </button>
+            
+                    </div>
+            
+            
+                    <div id="customer-details-body" class="customer-details-body">
+                    </div>
+            
+                </div>
+            
             </section>
 
 
