@@ -181,10 +181,73 @@ exports.createorder = onCall(
                         });
                     }
 
-                    const freteCusto =
-                        shipping && shipping.cost
-                            ? shipping.cost
-                            : 0;
+                    // ====================================================
+                    // VALIDAÇÃO DO FRETE
+                    // ====================================================
+
+                    const quoteId = String(shipping?.quoteId || "").trim();
+                    const selectedShippingMethod = String(
+                        shipping?.method || ""
+                    ).trim();
+
+                    if (!quoteId || !selectedShippingMethod) {
+                        throw new HttpsError(
+                            "invalid-argument",
+                            "Frete não selecionado."
+                        );
+                    }
+
+                    const quoteRef = db
+                        .collection("shippingQuotes")
+                        .doc(quoteId);
+
+                    const quoteDoc = await transaction.get(quoteRef);
+
+                    if (!quoteDoc.exists) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "Cotação de frete não encontrada ou expirada."
+                        );
+                    }
+
+                    const quote = quoteDoc.data();
+
+                    if (quote.userId !== userId) {
+                        throw new HttpsError(
+                            "permission-denied",
+                            "Cotação de frete inválida."
+                        );
+                    }
+
+                    if (
+                        quote.expiresAt &&
+                        quote.expiresAt.toMillis() < Date.now()
+                    ) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "A cotação de frete expirou."
+                        );
+                    }
+
+                    const selectedOption = (quote.options || []).find(
+                        (option) => option.name === selectedShippingMethod
+                    );
+
+                    if (!selectedOption) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "Opção de frete inválida."
+                        );
+                    }
+
+                    const freteCusto = Number(selectedOption.price || 0);
+
+                    if (!Number.isFinite(freteCusto) || freteCusto < 0) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "Valor de frete inválido."
+                        );
+                    }
 
                     let valorDesconto = 0;
                     let cupomValidoParaUso = false;
@@ -383,6 +446,12 @@ exports.calcularfrete = onCall(
         secrets: [SUPERFRETE_TOKEN],
     },
     async (request) => {
+        if (!request.auth) {
+            throw new HttpsError(
+                "unauthenticated",
+                "Precisa estar autenticado."
+            );
+        }
         const { cepDestino, items } = request.data;
 
         if (
@@ -484,13 +553,46 @@ exports.calcularfrete = onCall(
                 }
             );
 
-            return response.data;
+            const db = getFirestore();
+
+            const quoteRef = db
+                .collection("shippingQuotes")
+                .doc();
+
+            const expiresAt = Timestamp.fromMillis(
+                Date.now() + 15 * 60 * 1000
+            );
+
+            await quoteRef.set({
+                userId: request.auth?.uid || null,
+                cepDestino:
+                    cepDestino.replace(/\D/g, ""),
+                items,
+                options: response.data,
+                expiresAt,
+                createdAt: Timestamp.now(),
+            });
+
+            return {
+                quoteId: quoteRef.id,
+                options: response.data,
+            };
         } catch (error) {
+            console.error(
+                "ERRO AO CALCULAR FRETE:",
+                error
+            );
+
             throw new HttpsError(
                 "internal",
                 "Falha ao conectar com a transportadora. Tente novamente."
             );
         }
+            throw new HttpsError(
+                "internal",
+                "Falha ao conectar com a transportadora. Tente novamente."
+            );
+        
     }
 );
 

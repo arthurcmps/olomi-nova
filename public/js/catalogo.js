@@ -26,7 +26,7 @@ function handleAddToCart(productId, button) {
     if (existingItem) {
         if (existingItem.qty < product.stock) {
             existingItem.qty++;
-            showToast(`${product.name} adicionado ao carrinho!`);
+            showToast(`${product.name} adicionado ao carrinho!`, 'success');
         } else {
             showToast('Quantidade máxima em stock atingida.', 'warning');
             return; 

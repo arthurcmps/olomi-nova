@@ -1697,15 +1697,29 @@ button { cursor: pointer; }
 }
 
 .olomi-toast-error {
-    border-color: rgba(224, 93, 57, 0.55);
+    background: #f4f1e8;
+    color: #1e1b2e;
+    border-color: rgba(224, 93, 57, 0.85);
+    box-shadow:
+        0 10px 30px rgba(30, 27, 46, 0.12),
+        0 0 0 3px rgba(224, 93, 57, 0.08);
 }
 
 .olomi-toast-warning {
-    border-color: rgba(224, 93, 57, 0.4);
+    background: #f4f1e8;
+    color: #1e1b2e;
+    border-color: rgba(224, 93, 57, 0.65);
+    box-shadow:
+        0 10px 30px rgba(30, 27, 46, 0.12),
+        0 0 0 3px rgba(224, 93, 57, 0.06);
 }
 
 .olomi-toast-info {
-    border-color: rgba(30, 27, 46, 0.14);
+    background: #f4f1e8;
+    color: #1e1b2e;
+    border-color: rgba(30, 27, 46, 0.18);
+    box-shadow:
+        0 10px 30px rgba(30, 27, 46, 0.10);
 }
 
 @media (max-width: 600px) {
@@ -1716,4 +1730,13 @@ button { cursor: pointer; }
 
         width: auto;
     }
+}
+
+.olomi-toast-success {
+    background: #f4f1e8;
+    color: #1e1b2e;
+    border-color: rgba(210, 246, 71, 0.9);
+    box-shadow:
+        0 10px 30px rgba(30, 27, 46, 0.12),
+        0 0 0 3px rgba(210, 246, 71, 0.08);
 }

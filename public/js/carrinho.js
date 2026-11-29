@@ -70,15 +70,21 @@ if (btnCalcShipping) {
         const calcularFreteFunction = httpsCallable(functionsBR, 'calcularfrete');
         
         try {
-            const result = await calcularFreteFunction({ cepDestino: cep, items: itemsForFreight });
-            const apenasCorreios = result.data.filter(opcao => opcao.company && opcao.company.name.toUpperCase() === 'CORREIOS');
+            const result = await calcularFreteFunction({
+                cepDestino: cep,
+                items: itemsForFreight
+            });
+
+            const quoteId = String(result.data.quoteId || '');
+
+            const apenasCorreios = result.data.options.filter(opcao => opcao.company && opcao.company.name.toUpperCase() === 'CORREIOS');
 
             let htmlOpcoes = '<div style="margin-top: 1rem; text-align: left; display: flex; flex-direction: column; gap: 0.5rem;">';
             if (apenasCorreios.length > 0) {
                 apenasCorreios.forEach((opcao, index) => {
                     const tipo = opcao.name;
                     const valorDeBalcao = parseFloat(opcao.price);
-                    const quoteId = String(opcao.quoteId || '');
+                    const quoteIdFrete = quoteId;
                     const idFrete = `frete-${tipo.replace(/\s+/g, '')}-${index}`;
 
                     htmlOpcoes += `
@@ -90,7 +96,7 @@ if (btnCalcShipping) {
                     name="escolhaFrete"
                     value="${valorDeBalcao}"
                     data-nome="${tipo}"
-                    data-quote-id="${quoteId}"
+                    data-quote-id="${quoteIdFrete}"
                     onchange="selecionarFrete(this)"
                 >
                 <strong>${tipo}</strong> (até ${opcao.delivery_time} dias úteis)
@@ -307,7 +313,14 @@ const renderPaymentBrick = async (totalFinal) => {
                                     });
                                 } else {
                                     // Fallback caso o servidor não devolva o QR Code
-                                    Swal.fire("Pedido Gerado!", "Seu pedido PIX foi gerado, mas não conseguimos exibir o QR Code na tela. Acesse 'Meus Pedidos' ou o seu e-mail para pagar.", "warning").then(() => window.location.href = 'minha-conta.html');
+                                    showToast(
+                                        "Seu pedido PIX foi gerado, mas não conseguimos exibir o QR Code. Acesse 'Meus Pedidos' ou o seu e-mail para pagar.",
+                                        "warning"
+                                    );
+
+                                    setTimeout(() => {
+                                        window.location.href = 'minha-conta.html';
+                                    }, 3600);
                                 }
                             } else {
                                 // SE FOR CARTÃO DE CRÉDITO / DÉBITO (Fluxo Normal)
