@@ -269,6 +269,9 @@ const couponLimitEl =
 const couponStatusEl =
     document.getElementById('coupon-status');
 
+const cancelCouponEditEl =
+    document.getElementById('cancel-coupon-edit');
+
 const saveCouponEl =
     document.getElementById('save-coupon');
 
