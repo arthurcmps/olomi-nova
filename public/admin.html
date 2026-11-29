@@ -1271,51 +1271,329 @@
             <!-- =================================================
                  CUPONS
                  ================================================= -->
-
+            
             <section id="section-coupons" class="admin-section" data-section-content="coupons" hidden>
-
+            
                 <div class="section-intro">
-
+            
                     <div>
-
+            
                         <span class="section-kicker">
                             DESCONTOS
                         </span>
-
+            
                         <h2>
                             Cupons
                         </h2>
-
+            
                         <p>
                             Gerencie os cupons promocionais da loja.
                         </p>
-
+            
                     </div>
-
+            
                 </div>
-
-
-                <div class="admin-card">
-
-                    <div id="coupons-content" class="section-placeholder">
-
-                        <div class="placeholder-icon">
-                            %
+            
+            
+                <!-- =================================================
+                     LISTAGEM
+                     ================================================= -->
+            
+                <div class="admin-card coupons-card">
+            
+                    <div class="coupons-toolbar">
+            
+                        <div class="coupons-toolbar-info">
+            
+                            <span class="card-kicker">
+                                PROMOÇÕES
+                            </span>
+            
+                            <h3>
+                                Cupons cadastrados
+                            </h3>
+            
+                            <p>
+                                Crie e gerencie códigos promocionais para os clientes.
+                            </p>
+            
                         </div>
-
-                        <h3>
-                            Gestão de cupons
-                        </h3>
-
-                        <p>
-                            A estrutura está pronta. Vamos implementar
-                            o cadastro e gerenciamento dos cupons na próxima etapa.
-                        </p>
-
+            
+            
+                        <div class="coupons-toolbar-actions">
+            
+                            <label class="admin-search" for="coupons-search">
+            
+                                <span aria-hidden="true">
+                                    ⌕
+                                </span>
+            
+                                <input type="search" id="coupons-search" placeholder="Buscar cupom..." autocomplete="off">
+            
+                            </label>
+            
+            
+                            <button type="button" class="secondary-button" id="refresh-coupons">
+                                ↻ Atualizar
+                            </button>
+            
+            
+                            <button type="button" class="primary-button" id="new-coupon-button">
+                                + Novo cupom
+                            </button>
+            
+                        </div>
+            
                     </div>
-
+            
+            
+                    <!-- =================================================
+                         INDICADORES
+                         ================================================= -->
+            
+                    <div class="coupon-summary">
+            
+                        <div class="coupon-summary-item">
+            
+                            <span>
+                                Total
+                            </span>
+            
+                            <strong id="coupons-total">
+                                0
+                            </strong>
+            
+                        </div>
+            
+            
+                        <div class="coupon-summary-item">
+            
+                            <span>
+                                Ativos
+                            </span>
+            
+                            <strong id="coupons-active">
+                                0
+                            </strong>
+            
+                        </div>
+            
+            
+                        <div class="coupon-summary-item">
+            
+                            <span>
+                                Inativos
+                            </span>
+            
+                            <strong id="coupons-inactive">
+                                0
+                            </strong>
+            
+                        </div>
+            
+                    </div>
+            
+            
+                    <div id="coupons-loading" class="table-loading" hidden>
+                        Carregando cupons...
+                    </div>
+            
+            
+                    <div id="coupons-empty" class="empty-table" hidden>
+                        Nenhum cupom cadastrado.
+                    </div>
+            
+            
+                    <div id="coupons-table-wrapper" class="admin-table-wrapper" hidden>
+            
+                        <table class="admin-table">
+            
+                            <thead>
+            
+                                <tr>
+            
+                                    <th>
+                                        Código
+                                    </th>
+            
+                                    <th>
+                                        Desconto
+                                    </th>
+            
+                                    <th>
+                                        Valor mínimo
+                                    </th>
+            
+                                    <th>
+                                        Uso
+                                    </th>
+            
+                                    <th>
+                                        Status
+                                    </th>
+            
+                                    <th>
+                                        Ações
+                                    </th>
+            
+                                </tr>
+            
+                            </thead>
+            
+            
+                            <tbody id="coupons-table-body">
+                            </tbody>
+            
+                        </table>
+            
+                    </div>
+            
                 </div>
-
+            
+            
+                <!-- =================================================
+                     EDITOR
+                     ================================================= -->
+            
+                <div id="coupon-editor" class="admin-card coupon-editor" hidden>
+            
+                    <div class="coupon-editor-header">
+            
+                        <div>
+            
+                            <span class="card-kicker">
+                                CUPOM
+                            </span>
+            
+                            <h3 id="coupon-editor-title">
+                                Novo cupom
+                            </h3>
+            
+                            <p>
+                                Configure as regras de utilização do cupom.
+                            </p>
+            
+                        </div>
+            
+            
+                        <button type="button" class="secondary-button" id="cancel-coupon-edit">
+                            Cancelar
+                        </button>
+            
+                    </div>
+            
+            
+                    <form id="coupon-form" class="coupon-form">
+            
+                        <input type="hidden" id="coupon-original-code">
+            
+            
+                        <div class="coupon-form-grid">
+            
+                            <div class="form-field">
+            
+                                <label for="coupon-code">
+                                    Código
+                                </label>
+            
+                                <input type="text" id="coupon-code" maxlength="30" placeholder="EX.: OLOMI10" required>
+            
+                                <small>
+                                    O código será salvo em letras maiúsculas.
+                                </small>
+            
+                            </div>
+            
+            
+                            <div class="form-field">
+            
+                                <label for="coupon-type">
+                                    Tipo de desconto
+                                </label>
+            
+                                <select id="coupon-type" required>
+            
+                                    <option value="percentual">
+                                        Percentual (%)
+                                    </option>
+            
+                                    <option value="fixo">
+                                        Valor fixo (R$)
+                                    </option>
+            
+                                </select>
+            
+                            </div>
+            
+            
+                            <div class="form-field">
+            
+                                <label for="coupon-value">
+                                    Valor do desconto
+                                </label>
+            
+                                <input type="number" id="coupon-value" min="0" step="0.01" required>
+            
+                            </div>
+            
+            
+                            <div class="form-field">
+            
+                                <label for="coupon-minimum">
+                                    Valor mínimo do pedido
+                                </label>
+            
+                                <input type="number" id="coupon-minimum" min="0" step="0.01" value="0" required>
+            
+                            </div>
+            
+            
+                            <div class="form-field">
+            
+                                <label for="coupon-limit">
+                                    Limite de usos
+                                </label>
+            
+                                <input type="number" id="coupon-limit" min="1" step="1" value="1" required>
+            
+                            </div>
+            
+            
+                            <div class="form-field">
+            
+                                <label for="coupon-status">
+                                    Status
+                                </label>
+            
+                                <select id="coupon-status">
+            
+                                    <option value="true">
+                                        Ativo
+                                    </option>
+            
+                                    <option value="false">
+                                        Inativo
+                                    </option>
+            
+                                </select>
+            
+                            </div>
+            
+                        </div>
+            
+            
+                        <div class="coupon-form-actions">
+            
+                            <button type="submit" class="primary-button" id="save-coupon">
+                                Salvar cupom
+                            </button>
+            
+                        </div>
+            
+                    </form>
+            
+                </div>
+            
             </section>
 
 

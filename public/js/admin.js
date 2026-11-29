@@ -13,6 +13,7 @@ import {
     getDoc,
     getDocs,
     addDoc,
+    setDoc,
     updateDoc,
     deleteDoc
 } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js";
@@ -216,6 +217,69 @@ const customerDetailsBodyEl =
 
 const closeCustomerDetailsEl =
     document.getElementById('close-customer-details');
+
+const couponsLoadingEl =
+    document.getElementById('coupons-loading');
+
+const couponsEmptyEl =
+    document.getElementById('coupons-empty');
+
+const couponsTableWrapperEl =
+    document.getElementById('coupons-table-wrapper');
+
+const couponsTableBodyEl =
+    document.getElementById('coupons-table-body');
+
+const couponsSearchEl =
+    document.getElementById('coupons-search');
+
+const refreshCouponsEl =
+    document.getElementById('refresh-coupons');
+
+const newCouponButtonEl =
+    document.getElementById('new-coupon-button');
+
+const couponEditorEl =
+    document.getElementById('coupon-editor');
+
+const couponEditorTitleEl =
+    document.getElementById('coupon-editor-title');
+
+const couponFormEl =
+    document.getElementById('coupon-form');
+
+const couponOriginalCodeEl =
+    document.getElementById('coupon-original-code');
+
+const couponCodeEl =
+    document.getElementById('coupon-code');
+
+const couponTypeEl =
+    document.getElementById('coupon-type');
+
+const couponValueEl =
+    document.getElementById('coupon-value');
+
+const couponMinimumEl =
+    document.getElementById('coupon-minimum');
+
+const couponLimitEl =
+    document.getElementById('coupon-limit');
+
+const couponStatusEl =
+    document.getElementById('coupon-status');
+
+const saveCouponEl =
+    document.getElementById('save-coupon');
+
+const couponsTotalEl =
+    document.getElementById('coupons-total');
+
+const couponsActiveEl =
+    document.getElementById('coupons-active');
+
+const couponsInactiveEl =
+    document.getElementById('coupons-inactive');
 
 
 /* =========================================================
@@ -2168,6 +2232,10 @@ function filterAdminProducts() {
 
 }
 
+//====================================
+// Event Listeners
+//====================================
+
 if (productsSearchEl) {
 
     productsSearchEl.addEventListener(
@@ -2496,6 +2564,145 @@ if (productImagesEl) {
             renderSelectedProductImages(
                 productImagesEl.files
             );
+        }
+    );
+
+}
+
+if (couponsSearchEl) {
+
+    couponsSearchEl.addEventListener(
+        'input',
+        filterAdminCoupons
+    );
+
+}
+
+
+if (refreshCouponsEl) {
+
+    refreshCouponsEl.addEventListener(
+        'click',
+        loadCoupons
+    );
+
+}
+
+
+if (newCouponButtonEl) {
+
+    newCouponButtonEl.addEventListener(
+        'click',
+        openNewCouponEditor
+    );
+
+}
+
+
+if (cancelCouponEditEl) {
+
+    cancelCouponEditEl.addEventListener(
+        'click',
+        () => {
+
+            if (couponEditorEl) {
+                couponEditorEl.hidden = true;
+            }
+
+            if (couponFormEl) {
+                couponFormEl.reset();
+            }
+
+        }
+    );
+
+}
+
+
+if (couponFormEl) {
+
+    couponFormEl.addEventListener(
+        'submit',
+        async event => {
+
+            event.preventDefault();
+
+            await saveCouponChanges();
+
+        }
+    );
+
+}
+
+
+if (couponsTableBodyEl) {
+
+    couponsTableBodyEl.addEventListener(
+        'click',
+        async event => {
+
+            const button =
+                event.target.closest(
+                    '[data-coupon-action]'
+                );
+
+
+            if (!button) {
+                return;
+            }
+
+
+            const action =
+                button.dataset.couponAction;
+
+
+            const couponId =
+                button.dataset.couponId;
+
+
+            if (
+                !couponId
+            ) {
+                return;
+            }
+
+
+            if (
+                action === 'edit'
+            ) {
+
+                openCouponEditor(
+                    couponId
+                );
+
+                return;
+
+            }
+
+
+            if (
+                action === 'toggle'
+            ) {
+
+                await toggleCouponStatus(
+                    couponId
+                );
+
+                return;
+
+            }
+
+
+            if (
+                action === 'delete'
+            ) {
+
+                await deleteCoupon(
+                    couponId
+                );
+
+            }
+
         }
     );
 
@@ -4743,6 +4950,1181 @@ function openCustomerDetails(customerId) {
 
 }
 
+/* =========================================================
+   CUPONS
+   ========================================================= */
+
+let adminCoupons = [];
+
+
+/**
+ * Carrega os cupons cadastrados no Firestore.
+ */
+async function loadCoupons() {
+
+    if (!couponsTableBodyEl) {
+        return;
+    }
+
+
+    if (couponEditorEl) {
+        couponEditorEl.hidden = true;
+    }
+
+
+    if (couponsLoadingEl) {
+        couponsLoadingEl.hidden = false;
+    }
+
+
+    if (couponsEmptyEl) {
+        couponsEmptyEl.hidden = true;
+    }
+
+
+    if (couponsTableWrapperEl) {
+        couponsTableWrapperEl.hidden = true;
+    }
+
+
+    try {
+
+        const snapshot =
+            await getDocs(
+                collection(
+                    db,
+                    'coupons'
+                )
+            );
+
+
+        adminCoupons =
+            snapshot.docs.map(
+                document => ({
+                    id: document.id,
+                    ...document.data()
+                })
+            );
+
+
+        updateCouponStats(
+            adminCoupons
+        );
+
+
+        renderCouponsTable(
+            adminCoupons
+        );
+
+
+    } catch (error) {
+
+        console.error(
+            'Erro ao carregar cupons:',
+            error
+        );
+
+
+        if (couponsLoadingEl) {
+            couponsLoadingEl.hidden = true;
+        }
+
+
+        if (couponsEmptyEl) {
+
+            couponsEmptyEl.hidden = false;
+
+            couponsEmptyEl.textContent =
+                'Não foi possível carregar os cupons.';
+
+        }
+
+    }
+
+}
+
+
+/**
+ * Atualiza os indicadores da aba.
+ */
+function updateCouponStats(coupons) {
+
+    const total =
+        coupons.length;
+
+
+    const active =
+        coupons.filter(
+            coupon =>
+                coupon.ativo === true
+        ).length;
+
+
+    const inactive =
+        total - active;
+
+
+    if (couponsTotalEl) {
+
+        couponsTotalEl.textContent =
+            String(total);
+
+    }
+
+
+    if (couponsActiveEl) {
+
+        couponsActiveEl.textContent =
+            String(active);
+
+    }
+
+
+    if (couponsInactiveEl) {
+
+        couponsInactiveEl.textContent =
+            String(inactive);
+
+    }
+
+}
+
+
+/**
+ * Formata o desconto para exibição.
+ */
+function formatCouponDiscount(coupon) {
+
+    const value =
+        Number(
+            coupon.valor || 0
+        );
+
+
+    if (coupon.tipo === 'fixo') {
+
+        return formatCurrency(
+            value
+        );
+
+    }
+
+
+    return `${value}%`;
+
+}
+
+
+/**
+ * Renderiza a tabela de cupons.
+ */
+function renderCouponsTable(coupons) {
+
+    if (!couponsTableBodyEl) {
+        return;
+    }
+
+
+    if (couponsLoadingEl) {
+        couponsLoadingEl.hidden = true;
+    }
+
+
+    if (!coupons.length) {
+
+        couponsTableBodyEl.innerHTML = '';
+
+
+        if (couponsTableWrapperEl) {
+            couponsTableWrapperEl.hidden = true;
+        }
+
+
+        if (couponsEmptyEl) {
+
+            couponsEmptyEl.hidden = false;
+
+            couponsEmptyEl.textContent =
+                'Nenhum cupom cadastrado.';
+
+        }
+
+
+        return;
+
+    }
+
+
+    if (couponsEmptyEl) {
+        couponsEmptyEl.hidden = true;
+    }
+
+
+    if (couponsTableWrapperEl) {
+        couponsTableWrapperEl.hidden = false;
+    }
+
+
+    const sortedCoupons =
+        [...coupons].sort(
+            (a, b) =>
+                String(
+                    a.codigo || a.id || ''
+                ).localeCompare(
+                    String(
+                        b.codigo || b.id || ''
+                    ),
+                    'pt-BR'
+                )
+        );
+
+
+    couponsTableBodyEl.innerHTML =
+        sortedCoupons
+            .map(coupon => {
+
+                const code =
+                    coupon.codigo ||
+                    coupon.id ||
+                    'SEM CÓDIGO';
+
+
+                const used =
+                    Number(
+                        coupon.usado || 0
+                    );
+
+
+                const usageLimit =
+                    Number(
+                        coupon.limiteUso || 0
+                    );
+
+
+                const isActive =
+                    coupon.ativo === true;
+
+
+                const minimumValue =
+                    Number(
+                        coupon.valorMinimo || 0
+                    );
+
+
+                return `
+
+                    <tr>
+
+                        <td>
+
+                            <div class="coupon-table-code">
+
+                                <strong>
+                                    ${escapeHTML(
+                    code
+                )}
+                                </strong>
+
+                                <span>
+                                    ${coupon.tipo === 'fixo'
+                        ? 'Desconto fixo'
+                        : 'Desconto percentual'}
+                                </span>
+
+                            </div>
+
+                        </td>
+
+
+                        <td>
+
+                            <strong class="coupon-discount-value">
+                                ${escapeHTML(
+                            formatCouponDiscount(
+                                coupon
+                            )
+                        )}
+                            </strong>
+
+                        </td>
+
+
+                        <td>
+
+                            ${formatCurrency(
+                            minimumValue
+                        )}
+
+                        </td>
+
+
+                        <td>
+
+                            <span class="coupon-usage">
+
+                                ${escapeHTML(
+                            String(used)
+                        )}
+
+                                /
+
+                                ${escapeHTML(
+                            String(usageLimit)
+                        )}
+
+                            </span>
+
+                        </td>
+
+
+                        <td>
+
+                            <span
+                                class="status-badge ${isActive
+                        ? 'status-active'
+                        : 'status-inactive'
+                    }"
+                            >
+                                ${isActive
+                        ? 'Ativo'
+                        : 'Inativo'
+                    }
+                            </span>
+
+                        </td>
+
+
+                        <td>
+
+                            <div class="table-actions">
+
+                                <button
+                                    type="button"
+                                    class="table-action-button"
+                                    data-coupon-action="edit"
+                                    data-coupon-id="${escapeHTML(
+                        coupon.id
+                    )}"
+                                >
+                                    Editar
+                                </button>
+
+
+                                <button
+                                    type="button"
+                                    class="table-action-button"
+                                    data-coupon-action="toggle"
+                                    data-coupon-id="${escapeHTML(
+                        coupon.id
+                    )}"
+                                >
+                                    ${isActive
+                        ? 'Desativar'
+                        : 'Ativar'
+                    }
+                                </button>
+
+
+                                <button
+                                    type="button"
+                                    class="table-action-button"
+                                    data-coupon-action="delete"
+                                    data-coupon-id="${escapeHTML(
+                        coupon.id
+                    )}"
+                                >
+                                    Excluir
+                                </button>
+
+                            </div>
+
+                        </td>
+
+                    </tr>
+
+                `;
+
+            })
+            .join('');
+
+}
+
+
+/**
+ * Filtra a tabela de cupons.
+ */
+function filterAdminCoupons() {
+
+    if (!couponsSearchEl) {
+        return;
+    }
+
+
+    const term =
+        couponsSearchEl.value
+            .trim()
+            .toLowerCase();
+
+
+    if (!term) {
+
+        renderCouponsTable(
+            adminCoupons
+        );
+
+        return;
+
+    }
+
+
+    const filtered =
+        adminCoupons.filter(
+            coupon => {
+
+                const code =
+                    String(
+                        coupon.codigo ||
+                        coupon.id ||
+                        ''
+                    ).toLowerCase();
+
+
+                return code.includes(
+                    term
+                );
+
+            }
+        );
+
+
+    renderCouponsTable(
+        filtered
+    );
+
+}
+
+
+/**
+ * Abre o editor para criar um novo cupom.
+ */
+function openNewCouponEditor() {
+
+    if (!couponEditorEl) {
+        return;
+    }
+
+
+    if (couponFormEl) {
+        couponFormEl.reset();
+    }
+
+
+    if (couponOriginalCodeEl) {
+        couponOriginalCodeEl.value = '';
+    }
+
+
+    if (couponCodeEl) {
+        couponCodeEl.value = '';
+        couponCodeEl.disabled = false;
+    }
+
+
+    if (couponTypeEl) {
+        couponTypeEl.value = 'percentual';
+    }
+
+
+    if (couponValueEl) {
+        couponValueEl.value = '';
+    }
+
+
+    if (couponMinimumEl) {
+        couponMinimumEl.value = '0';
+    }
+
+
+    if (couponLimitEl) {
+        couponLimitEl.value = '1';
+    }
+
+
+    if (couponStatusEl) {
+        couponStatusEl.value = 'true';
+    }
+
+
+    if (couponEditorTitleEl) {
+
+        couponEditorTitleEl.textContent =
+            'Novo cupom';
+
+    }
+
+
+    if (saveCouponEl) {
+
+        saveCouponEl.textContent =
+            'Salvar cupom';
+
+    }
+
+
+    couponEditorEl.hidden = false;
+
+
+    couponEditorEl.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+    });
+
+}
+
+
+/**
+ * Abre o editor de um cupom existente.
+ */
+function openCouponEditor(couponId) {
+
+    const coupon =
+        adminCoupons.find(
+            item =>
+                item.id === couponId
+        );
+
+
+    if (!coupon) {
+
+        console.error(
+            'Cupom não encontrado:',
+            couponId
+        );
+
+        return;
+
+    }
+
+
+    if (!couponEditorEl) {
+        return;
+    }
+
+
+    if (couponOriginalCodeEl) {
+
+        couponOriginalCodeEl.value =
+            coupon.id;
+
+    }
+
+
+    if (couponCodeEl) {
+
+        couponCodeEl.value =
+            coupon.codigo ||
+            coupon.id;
+
+        /*
+         * O código não pode ser alterado
+         * depois da criação porque ele é
+         * também o ID do documento.
+         */
+        couponCodeEl.disabled = true;
+
+    }
+
+
+    if (couponTypeEl) {
+
+        couponTypeEl.value =
+            coupon.tipo === 'fixo'
+                ? 'fixo'
+                : 'percentual';
+
+    }
+
+
+    if (couponValueEl) {
+
+        couponValueEl.value =
+            coupon.valor ?? '';
+
+    }
+
+
+    if (couponMinimumEl) {
+
+        couponMinimumEl.value =
+            coupon.valorMinimo ?? 0;
+
+    }
+
+
+    if (couponLimitEl) {
+
+        couponLimitEl.value =
+            coupon.limiteUso ?? 1;
+
+    }
+
+
+    if (couponStatusEl) {
+
+        couponStatusEl.value =
+            coupon.ativo === true
+                ? 'true'
+                : 'false';
+
+    }
+
+
+    if (couponEditorTitleEl) {
+
+        couponEditorTitleEl.textContent =
+            'Editar cupom';
+
+    }
+
+
+    if (saveCouponEl) {
+
+        saveCouponEl.textContent =
+            'Salvar alterações';
+
+    }
+
+
+    couponEditorEl.hidden = false;
+
+
+    couponEditorEl.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+    });
+
+}
+
+
+/**
+ * Salva um novo cupom ou altera um existente.
+ */
+async function saveCouponChanges() {
+
+    if (
+        !couponFormEl ||
+        !couponCodeEl ||
+        !couponTypeEl ||
+        !couponValueEl ||
+        !couponMinimumEl ||
+        !couponLimitEl ||
+        !couponStatusEl
+    ) {
+        return;
+    }
+
+
+    const code =
+        couponCodeEl.value
+            .trim()
+            .toUpperCase();
+
+
+    const type =
+        couponTypeEl.value;
+
+
+    const value =
+        Number(
+            couponValueEl.value
+        );
+
+
+    const minimumValue =
+        Number(
+            couponMinimumEl.value
+        );
+
+
+    const usageLimit =
+        Number(
+            couponLimitEl.value
+        );
+
+
+    const active =
+        couponStatusEl.value === 'true';
+
+
+    if (!code) {
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Código obrigatório',
+            text: 'Informe o código do cupom.'
+        });
+
+        return;
+
+    }
+
+
+    if (!/^[A-Z0-9_-]+$/.test(code)) {
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Código inválido',
+            text:
+                'Use apenas letras, números, hífen ou sublinhado.'
+        });
+
+        return;
+
+    }
+
+
+    if (
+        type !== 'fixo' &&
+        type !== 'percentual'
+    ) {
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Tipo inválido',
+            text: 'Selecione o tipo de desconto.'
+        });
+
+        return;
+
+    }
+
+
+    if (
+        !Number.isFinite(value) ||
+        value <= 0
+    ) {
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Valor inválido',
+            text: 'Informe um valor de desconto maior que zero.'
+        });
+
+        return;
+
+    }
+
+
+    if (
+        type === 'percentual' &&
+        value > 100
+    ) {
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Percentual inválido',
+            text: 'O desconto percentual não pode ser maior que 100%.'
+        });
+
+        return;
+
+    }
+
+
+    if (
+        !Number.isFinite(minimumValue) ||
+        minimumValue < 0
+    ) {
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Valor mínimo inválido',
+            text: 'Informe um valor mínimo válido.'
+        });
+
+        return;
+
+    }
+
+
+    if (
+        !Number.isFinite(usageLimit) ||
+        usageLimit < 1
+    ) {
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Limite inválido',
+            text: 'O limite de usos deve ser de pelo menos 1.'
+        });
+
+        return;
+
+    }
+
+
+    const originalCode =
+        couponOriginalCodeEl?.value?.trim();
+
+
+    const existingCoupon =
+        adminCoupons.find(
+            coupon =>
+                coupon.id === code
+        );
+
+
+    /*
+     * Se estamos criando um cupom,
+     * não permitimos sobrescrever outro.
+     */
+    if (
+        !originalCode &&
+        existingCoupon
+    ) {
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Cupom já existe',
+            text:
+                'Já existe um cupom com esse código.'
+        });
+
+        return;
+
+    }
+
+
+    if (saveCouponEl) {
+
+        saveCouponEl.disabled = true;
+
+        saveCouponEl.textContent =
+            'Salvando...';
+
+    }
+
+
+    try {
+
+        const couponData = {
+
+            codigo: code,
+
+            tipo: type,
+
+            valor: value,
+
+            valorMinimo:
+                minimumValue,
+
+            limiteUso:
+                usageLimit,
+
+            ativo:
+                active
+
+        };
+
+
+        /*
+         * O campo "usado" é criado somente
+         * no cadastro.
+         *
+         * Na edição, preservamos o número
+         * atual de utilizações.
+         */
+        if (!originalCode) {
+
+            couponData.usado = 0;
+
+        }
+
+
+        await setDoc(
+            doc(
+                db,
+                'coupons',
+                code
+            ),
+            couponData,
+            {
+                merge: true
+            }
+        );
+
+
+        if (couponEditorEl) {
+            couponEditorEl.hidden = true;
+        }
+
+
+        if (couponFormEl) {
+            couponFormEl.reset();
+        }
+
+
+        await loadCoupons();
+
+
+        Swal.fire({
+            icon: 'success',
+            title: originalCode
+                ? 'Cupom atualizado'
+                : 'Cupom criado',
+            text: originalCode
+                ? 'As alterações foram salvas.'
+                : 'O cupom já está disponível para uso.',
+            timer: 1800,
+            showConfirmButton: false
+        });
+
+
+    } catch (error) {
+
+        console.error(
+            'Erro ao salvar cupom:',
+            error
+        );
+
+
+        Swal.fire({
+            icon: 'error',
+            title: 'Não foi possível salvar',
+            text:
+                error?.message ||
+                'Ocorreu um erro ao salvar o cupom.'
+        });
+
+    } finally {
+
+        if (saveCouponEl) {
+
+            saveCouponEl.disabled = false;
+
+            saveCouponEl.textContent =
+                originalCode
+                    ? 'Salvar alterações'
+                    : 'Salvar cupom';
+
+        }
+
+    }
+
+}
+
+
+/**
+ * Ativa ou desativa um cupom.
+ */
+async function toggleCouponStatus(couponId) {
+
+    const coupon =
+        adminCoupons.find(
+            item =>
+                item.id === couponId
+        );
+
+
+    if (!coupon) {
+        return;
+    }
+
+
+    const newStatus =
+        coupon.ativo !== true;
+
+
+    const result =
+        await Swal.fire({
+
+            icon: 'question',
+
+            title:
+                newStatus
+                    ? 'Ativar cupom?'
+                    : 'Desativar cupom?',
+
+            text:
+                newStatus
+                    ? `O cupom ${couponId} ficará disponível para uso.`
+                    : `O cupom ${couponId} não poderá mais ser utilizado.`,
+
+            showCancelButton: true,
+
+            confirmButtonText:
+                newStatus
+                    ? 'Sim, ativar'
+                    : 'Sim, desativar',
+
+            cancelButtonText:
+                'Cancelar',
+
+            reverseButtons: true
+
+        });
+
+
+    if (!result.isConfirmed) {
+        return;
+    }
+
+
+    try {
+
+        await updateDoc(
+            doc(
+                db,
+                'coupons',
+                couponId
+            ),
+            {
+                ativo:
+                    newStatus
+            }
+        );
+
+
+        await loadCoupons();
+
+
+    } catch (error) {
+
+        console.error(
+            'Erro ao alterar status do cupom:',
+            error
+        );
+
+
+        Swal.fire({
+            icon: 'error',
+            title: 'Não foi possível alterar',
+            text:
+                error?.message ||
+                'Ocorreu um erro ao alterar o status do cupom.'
+        });
+
+    }
+
+}
+
+
+/**
+ * Exclui um cupom.
+ */
+async function deleteCoupon(couponId) {
+
+    const coupon =
+        adminCoupons.find(
+            item =>
+                item.id === couponId
+        );
+
+
+    if (!coupon) {
+        return;
+    }
+
+
+    const used =
+        Number(
+            coupon.usado || 0
+        );
+
+
+    const confirmation =
+        await Swal.fire({
+
+            icon: 'warning',
+
+            title: 'Excluir cupom?',
+
+            html: `
+                <p>
+                    O cupom
+                    <strong>
+                        ${escapeHTML(
+                couponId
+            )}
+                    </strong>
+                    será excluído permanentemente.
+                </p>
+
+                ${used > 0
+                    ? `
+                            <p>
+                                Este cupom já foi utilizado
+                                <strong>
+                                    ${used}
+                                </strong>
+                                vez(es).
+                            </p>
+                        `
+                    : ''
+                }
+            `,
+
+            showCancelButton: true,
+
+            confirmButtonText:
+                'Sim, excluir',
+
+            cancelButtonText:
+                'Cancelar',
+
+            reverseButtons: true
+
+        });
+
+
+    if (!confirmation.isConfirmed) {
+        return;
+    }
+
+
+    try {
+
+        await deleteDoc(
+            doc(
+                db,
+                'coupons',
+                couponId
+            )
+        );
+
+
+        await loadCoupons();
+
+
+        Swal.fire({
+            icon: 'success',
+            title: 'Cupom excluído',
+            text: 'O cupom foi removido.',
+            timer: 1600,
+            showConfirmButton: false
+        });
+
+
+    } catch (error) {
+
+        console.error(
+            'Erro ao excluir cupom:',
+            error
+        );
+
+
+        Swal.fire({
+            icon: 'error',
+            title: 'Não foi possível excluir',
+            text:
+                error?.message ||
+                'Ocorreu um erro ao excluir o cupom.'
+        });
+
+    }
+
+}
+
 
 /* =========================================================
    NAVEGAÇÃO
@@ -5011,6 +6393,8 @@ async function refreshDashboard() {
 
         await loadCustomers();
 
+        await loadCoupons();
+
         if (loadingEl) {
         loadingEl.hidden = true;
     }
@@ -5116,6 +6500,10 @@ async function initializeAdmin(user) {
         await loadCustomers();
 
         console.log('[ADMIN] 9.6. loadCustomers concluído.');
+
+        await loadCoupons();
+
+        console.log('[ADMIN] 9.7. loadCoupons concluído.');
 
         if (loadingEl) {
             loadingEl.hidden = true;
