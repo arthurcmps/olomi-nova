@@ -1134,6 +1134,15 @@ exports.calcularfrete = onCall(
 
                     status:
                         error?.response?.status,
+
+                    responseData:
+                        error?.response?.data,
+
+                    responseHeaders:
+                        error?.response?.headers,
+
+                    code:
+                        error?.code,
                 }
             );
 
@@ -1231,74 +1240,334 @@ exports.validarcupom = onCall(
         region: "southamerica-east1",
     },
     async (request) => {
+        if (!request.auth) {
+            throw new HttpsError(
+                "unauthenticated",
+                "Precisa estar autenticado."
+            );
+        }
+
         const {
             codigo,
-            subtotal,
-        } = request.data;
+            items,
+        } = request.data || {};
 
-        if (!codigo) {
+        const couponCode =
+            String(codigo || "")
+                .trim()
+                .toUpperCase()
+                .slice(0, 50);
+
+        if (!couponCode) {
             throw new HttpsError(
                 "invalid-argument",
                 "Código não informado."
             );
         }
 
+        if (
+            !Array.isArray(items) ||
+            items.length === 0
+        ) {
+            throw new HttpsError(
+                "invalid-argument",
+                "Carrinho vazio."
+            );
+        }
+
+        const normalizedItems =
+            items.map((item) => ({
+                id: String(
+                    item?.id || ""
+                ).trim(),
+
+                qty: Number(
+                    item?.qty || 0
+                ),
+            }));
+
+        if (
+            normalizedItems.some(
+                (item) =>
+                    !item.id ||
+                    !Number.isInteger(item.qty) ||
+                    item.qty <= 0 ||
+                    item.qty > 99
+            )
+        ) {
+            throw new HttpsError(
+                "invalid-argument",
+                "Itens do carrinho inválidos."
+            );
+        }
+
         const db = getFirestore();
 
-        const cupomSnap =
-            await db
-                .collection("coupons")
-                .doc(codigo.toUpperCase())
-                .get();
+        try {
+            // ========================================================
+            // BUSCA OS PRODUTOS REAIS
+            // ========================================================
 
-        if (!cupomSnap.exists) {
+            const productRefs =
+                normalizedItems.map(
+                    (item) =>
+                        db
+                            .collection("products")
+                            .doc(item.id)
+                );
+
+            const productDocs =
+                await db.getAll(
+                    ...productRefs
+                );
+
+            let subtotalAmount = 0;
+
+            // ========================================================
+            // CALCULA SUBTOTAL COM PREÇO DO FIRESTORE
+            // ========================================================
+
+            for (
+                let i = 0;
+                i < productDocs.length;
+                i++
+            ) {
+                const productDoc =
+                    productDocs[i];
+
+                const cartItem =
+                    normalizedItems[i];
+
+                if (!productDoc.exists) {
+                    throw new HttpsError(
+                        "not-found",
+                        "Produto não encontrado."
+                    );
+                }
+
+                const product =
+                    productDoc.data();
+
+                const price =
+                    Number(
+                        product.price || 0
+                    );
+
+                if (
+                    !Number.isFinite(price) ||
+                    price < 0
+                ) {
+                    throw new HttpsError(
+                        "failed-precondition",
+                        `Preço inválido para ${String(
+                            product.name ||
+                            "o produto"
+                        )}.`
+                    );
+                }
+
+                subtotalAmount +=
+                    price *
+                    cartItem.qty;
+            }
+
+            subtotalAmount =
+                Number(
+                    subtotalAmount.toFixed(
+                        2
+                    )
+                );
+
+            // ========================================================
+            // BUSCA CUPOM
+            // ========================================================
+
+            const couponRef =
+                db
+                    .collection("coupons")
+                    .doc(couponCode);
+
+            const couponSnap =
+                await couponRef.get();
+
+            if (!couponSnap.exists) {
+                throw new HttpsError(
+                    "not-found",
+                    "Cupom inválido ou inexistente."
+                );
+            }
+
+            const coupon =
+                couponSnap.data();
+
+            const ativo =
+                coupon.ativo !== false;
+
+            const usado =
+                Number(
+                    coupon.usado || 0
+                );
+
+            const limiteUso =
+                Number(
+                    coupon.limiteUso || 0
+                );
+
+            const valorMinimo =
+                Number(
+                    coupon.valorMinimo || 0
+                );
+
+            if (!ativo) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Este cupom está desativado."
+                );
+            }
+
+            if (
+                !Number.isFinite(
+                    limiteUso
+                ) ||
+                limiteUso < 1
+            ) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Este cupom possui um limite de usos inválido."
+                );
+            }
+
+            if (
+                usado >= limiteUso
+            ) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Este cupom já atingiu o limite de usos."
+                );
+            }
+
+            if (
+                !Number.isFinite(
+                    valorMinimo
+                ) ||
+                valorMinimo < 0
+            ) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Valor mínimo do cupom inválido."
+                );
+            }
+
+            if (
+                subtotalAmount <
+                valorMinimo
+            ) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    `O valor mínimo para usar este cupom é R$ ${valorMinimo.toFixed(2)}.`
+                );
+            }
+
+            // ========================================================
+            // CALCULA DESCONTO
+            // ========================================================
+
+            const valorCupom =
+                Number(
+                    coupon.valor || 0
+                );
+
+            if (
+                !Number.isFinite(
+                    valorCupom
+                ) ||
+                valorCupom < 0
+            ) {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Valor do cupom inválido."
+                );
+            }
+
+            let desconto = 0;
+
+            if (
+                coupon.tipo ===
+                "fixo"
+            ) {
+                desconto =
+                    valorCupom;
+
+            } else if (
+                coupon.tipo ===
+                "percentual"
+            ) {
+                desconto =
+                    subtotalAmount *
+                    (
+                        valorCupom /
+                        100
+                    );
+
+            } else {
+                throw new HttpsError(
+                    "failed-precondition",
+                    "Tipo de cupom inválido."
+                );
+            }
+
+            // Nunca permite desconto maior que o subtotal.
+            desconto =
+                Math.min(
+                    Math.max(
+                        0,
+                        desconto
+                    ),
+                    subtotalAmount
+                );
+
+            desconto =
+                Number(
+                    desconto.toFixed(
+                        2
+                    )
+                );
+
+            return {
+                codigo:
+                    couponSnap.id,
+
+                desconto,
+
+                tipo:
+                    coupon.tipo,
+
+                subtotal:
+                    subtotalAmount,
+            };
+
+        } catch (error) {
+            logger.error(
+                "Erro ao validar cupom",
+                {
+                    code:
+                        error?.code,
+
+                    message:
+                        error?.message,
+                }
+            );
+
+            if (
+                error instanceof HttpsError
+            ) {
+                throw error;
+            }
+
             throw new HttpsError(
-                "not-found",
-                "Cupom inválido ou inexistente."
+                "internal",
+                "Não foi possível validar o cupom."
             );
         }
-
-        const cupom =
-            cupomSnap.data();
-
-        if (cupom.ativo === false) {
-            throw new HttpsError(
-                "failed-precondition",
-                "Este cupom está desativado."
-            );
-        }
-
-        if (
-            cupom.usado >=
-            cupom.limiteUso
-        ) {
-            throw new HttpsError(
-                "failed-precondition",
-                "Este cupom já atingiu o limite de usos."
-            );
-        }
-
-        if (
-            subtotal <
-            cupom.valorMinimo
-        ) {
-            throw new HttpsError(
-                "failed-precondition",
-                `O valor mínimo para usar este cupom é R$ ${cupom.valorMinimo.toFixed(2)}.`
-            );
-        }
-
-        const valorDesconto =
-            cupom.tipo === "fixo"
-                ? parseFloat(cupom.valor)
-                : subtotal *
-                  (parseFloat(cupom.valor) /
-                      100);
-
-        return {
-            codigo: cupomSnap.id,
-            desconto: valorDesconto,
-            tipo: cupom.tipo,
-        };
     }
 );
