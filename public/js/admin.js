@@ -12,6 +12,7 @@ import {
     doc,
     getDoc,
     getDocs,
+    onSnapshot,
     addDoc,
     setDoc,
     updateDoc,
@@ -643,6 +644,150 @@ function updateProductStats(products) {
     if (totalEl) {
         totalEl.textContent = String(products.length);
     }
+
+}
+
+/* =========================================================
+   ATUALIZAÇÃO EM TEMPO REAL
+   ========================================================= */
+
+let unsubscribeProducts = null;
+let unsubscribeOrders = null;
+let unsubscribeCustomers = null;
+
+
+function stopRealtimeListeners() {
+
+    if (unsubscribeProducts) {
+        unsubscribeProducts();
+        unsubscribeProducts = null;
+    }
+
+    if (unsubscribeOrders) {
+        unsubscribeOrders();
+        unsubscribeOrders = null;
+    }
+
+    if (unsubscribeCustomers) {
+        unsubscribeCustomers();
+        unsubscribeCustomers = null;
+    }
+
+}
+
+
+function setupRealtimeListeners() {
+
+    stopRealtimeListeners();
+
+
+    /* =====================================================
+       PRODUTOS
+       ===================================================== */
+
+    unsubscribeProducts =
+        onSnapshot(
+            collection(db, 'products'),
+            snapshot => {
+
+                adminProducts =
+                    snapshot.docs.map(
+                        document => ({
+                            id: document.id,
+                            ...document.data()
+                        })
+                    );
+
+                updateProductStats(
+                    adminProducts
+                );
+
+                filterAdminProducts();
+
+            },
+            error => {
+
+                console.error(
+                    'Erro ao acompanhar produtos em tempo real:',
+                    error
+                );
+
+            }
+        );
+
+
+    /* =====================================================
+       PEDIDOS
+       ===================================================== */
+
+    unsubscribeOrders =
+        onSnapshot(
+            collection(db, 'orders'),
+            snapshot => {
+
+                adminOrders =
+                    snapshot.docs.map(
+                        document => ({
+                            id: document.id,
+                            ...document.data()
+                        })
+                    );
+
+                updateOrderStats(
+                    adminOrders
+                );
+
+                renderRecentOrders(
+                    adminOrders
+                );
+
+                filterAdminOrders();
+
+            },
+            error => {
+
+                console.error(
+                    'Erro ao acompanhar pedidos em tempo real:',
+                    error
+                );
+
+            }
+        );
+
+
+    /* =====================================================
+       CLIENTES
+       ===================================================== */
+
+    unsubscribeCustomers =
+        onSnapshot(
+            collection(db, 'users'),
+            snapshot => {
+
+                adminCustomers =
+                    snapshot.docs.map(
+                        document => ({
+                            id: document.id,
+                            ...document.data()
+                        })
+                    );
+
+                updateCustomerStats(
+                    adminCustomers
+                );
+
+                filterAdminCustomers();
+
+            },
+            error => {
+
+                console.error(
+                    'Erro ao acompanhar clientes em tempo real:',
+                    error
+                );
+
+            }
+        );
 
 }
 
@@ -4321,13 +4466,17 @@ function renderRecentOrders(orders) {
                     );
 
 
+                const customer =
+                    order.customer || {};
+
                 const customerName =
+                    customer.name ||
                     order.customerName ||
                     order.name ||
                     'Cliente';
 
-
                 const customerEmail =
+                    customer.email ||
                     order.customerEmail ||
                     order.email ||
                     '';
@@ -6492,21 +6641,17 @@ async function initializeAdmin(user) {
 
     try {
 
-        await loadDashboard();
+        setupRealtimeListeners();
 
-        console.log('[ADMIN] 9. loadDashboard concluído.');
-
-        await loadOrders();
-
-        console.log('[ADMIN] 9.5. loadOrders concluído.');
-
-        await loadCustomers();
-
-        console.log('[ADMIN] 9.6. loadCustomers concluído.');
+        console.log(
+            '[ADMIN] 9. Listeners em tempo real configurados.'
+        );
 
         await loadCoupons();
 
-        console.log('[ADMIN] 9.7. loadCoupons concluído.');
+        console.log(
+            '[ADMIN] 9.7. loadCoupons concluído.'
+        );
 
         if (loadingEl) {
             loadingEl.hidden = true;
@@ -6516,7 +6661,9 @@ async function initializeAdmin(user) {
             appEl.hidden = false;
         }
 
-        console.log('[ADMIN] 10. Painel exibido com sucesso.');
+        console.log(
+            '[ADMIN] 10. Painel exibido com sucesso.'
+        );
 
     } catch (error) {
 
@@ -6553,6 +6700,10 @@ async function initializeAdmin(user) {
 onAuthStateChanged(
     auth,
     async user => {
+
+        if (!user) {
+            stopRealtimeListeners();
+        }
 
         await initializeAdmin(
             user
