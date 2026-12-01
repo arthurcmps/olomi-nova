@@ -5,7 +5,10 @@ const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, Timestamp, FieldValue } = require("firebase-admin/firestore");
 const axios = require("axios");
 const { MercadoPagoConfig, Payment } = require("mercadopago");
-const { onDocumentWritten } = require("firebase-functions/v2/firestore");
+const {
+    onDocumentCreated,
+    onDocumentWritten,
+} = require("firebase-functions/v2/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 initializeApp();
 

@@ -29,8 +29,19 @@ let messagingInitialized = false;
  */
 export async function initializeAdminNotifications() {
 
+    console.log(
+        '[NOTIFICATIONS] ===== INÍCIO DA INICIALIZAÇÃO ====='
+    );
+
+
     if (messagingInitialized) {
+
+        console.log(
+            '[NOTIFICATIONS] Já inicializado anteriormente.'
+        );
+
         return true;
+
     }
 
 
@@ -38,10 +49,21 @@ export async function initializeAdminNotifications() {
         auth.currentUser;
 
 
+    console.log(
+        '[NOTIFICATIONS] Usuário autenticado:',
+        user
+            ? {
+                uid: user.uid,
+                email: user.email
+            }
+            : null
+    );
+
+
     if (!user) {
 
         console.warn(
-            '[NOTIFICATIONS] Usuário não autenticado.'
+            '[NOTIFICATIONS] ERRO: usuário não autenticado.'
         );
 
         return false;
@@ -54,7 +76,7 @@ export async function initializeAdminNotifications() {
     ) {
 
         console.warn(
-            '[NOTIFICATIONS] Este navegador não suporta notificações.'
+            '[NOTIFICATIONS] ERRO: API de notificações não disponível.'
         );
 
         return false;
@@ -67,7 +89,7 @@ export async function initializeAdminNotifications() {
     ) {
 
         console.warn(
-            '[NOTIFICATIONS] Service Worker não suportado.'
+            '[NOTIFICATIONS] ERRO: Service Worker não suportado.'
         );
 
         return false;
@@ -77,8 +99,14 @@ export async function initializeAdminNotifications() {
 
     try {
 
+        /*
+         * =====================================================
+         * 1. SERVICE WORKER
+         * =====================================================
+         */
+
         console.log(
-            '[NOTIFICATIONS] Registrando Service Worker...'
+            '[NOTIFICATIONS] 1/4 - Registrando Service Worker...'
         );
 
 
@@ -89,28 +117,46 @@ export async function initializeAdminNotifications() {
 
 
         console.log(
-            '[NOTIFICATIONS] Service Worker registrado:',
+            '[NOTIFICATIONS] 1/4 - Service Worker registrado:',
             registration.scope
         );
 
 
-        let permission =
-            Notification.permission;
+        /*
+         * Esperamos o Service Worker ficar pronto.
+         */
+        const readyRegistration =
+            await navigator.serviceWorker.ready;
+
+
+        console.log(
+            '[NOTIFICATIONS] 1/4 - Service Worker pronto:',
+            readyRegistration.scope
+        );
 
 
         /*
-         * Não pedimos permissão automaticamente.
-         *
-         * O navegador/iPhone deve receber
-         * essa solicitação após uma ação explícita
-         * do administrador.
+         * =====================================================
+         * 2. PERMISSÃO
+         * =====================================================
          */
+
+        const permission =
+            Notification.permission;
+
+
+        console.log(
+            '[NOTIFICATIONS] 2/4 - Permissão atual:',
+            permission
+        );
+
+
         if (
             permission === 'default'
         ) {
 
-            console.log(
-                '[NOTIFICATIONS] Permissão ainda não solicitada.'
+            console.warn(
+                '[NOTIFICATIONS] 2/4 - Permissão ainda não solicitada.'
             );
 
             return false;
@@ -123,12 +169,23 @@ export async function initializeAdminNotifications() {
         ) {
 
             console.warn(
-                '[NOTIFICATIONS] Permissão de notificações negada.'
+                '[NOTIFICATIONS] 2/4 - Permissão negada.'
             );
 
             return false;
 
         }
+
+
+        /*
+         * =====================================================
+         * 3. TOKEN FCM
+         * =====================================================
+         */
+
+        console.log(
+            '[NOTIFICATIONS] 3/4 - Solicitando token FCM...'
+        );
 
 
         const token =
@@ -139,20 +196,41 @@ export async function initializeAdminNotifications() {
                         VAPID_KEY,
 
                     serviceWorkerRegistration:
-                        registration
+                        readyRegistration
                 }
             );
 
 
         if (!token) {
 
-            console.warn(
-                '[NOTIFICATIONS] Não foi possível obter o token FCM.'
+            console.error(
+                '[NOTIFICATIONS] 3/4 - FALHA: getToken() não retornou token.'
             );
 
             return false;
 
         }
+
+
+        console.log(
+            '[NOTIFICATIONS] 3/4 - Token FCM obtido com sucesso.'
+        );
+
+        console.log(
+            '[NOTIFICATIONS] Token:',
+            token
+        );
+
+
+        /*
+         * =====================================================
+         * 4. FIRESTORE
+         * =====================================================
+         */
+
+        console.log(
+            '[NOTIFICATIONS] 4/4 - Salvando token no Firestore...'
+        );
 
 
         const tokenRef =
@@ -190,7 +268,12 @@ export async function initializeAdminNotifications() {
 
 
         console.log(
-            '[NOTIFICATIONS] Token FCM registrado com sucesso.'
+            '[NOTIFICATIONS] 4/4 - Token salvo no Firestore.'
+        );
+
+
+        console.log(
+            '[NOTIFICATIONS] ===== NOTIFICAÇÕES ATIVADAS COM SUCESSO ====='
         );
 
 
@@ -203,7 +286,21 @@ export async function initializeAdminNotifications() {
     } catch (error) {
 
         console.error(
-            '[NOTIFICATIONS] Erro ao inicializar notificações:',
+            '[NOTIFICATIONS] ===== ERRO NA INICIALIZAÇÃO ====='
+        );
+
+        console.error(
+            '[NOTIFICATIONS] Código:',
+            error?.code
+        );
+
+        console.error(
+            '[NOTIFICATIONS] Mensagem:',
+            error?.message
+        );
+
+        console.error(
+            '[NOTIFICATIONS] Erro completo:',
             error
         );
 
@@ -221,9 +318,18 @@ export async function initializeAdminNotifications() {
  */
 export async function requestAdminNotificationPermission() {
 
+    console.log(
+        '[NOTIFICATIONS] Solicitação manual de permissão iniciada.'
+    );
+
+
     if (
         !('Notification' in window)
     ) {
+
+        console.error(
+            '[NOTIFICATIONS] API de notificações não disponível.'
+        );
 
         return false;
 
@@ -237,7 +343,7 @@ export async function requestAdminNotificationPermission() {
 
 
         console.log(
-            '[NOTIFICATIONS] Permissão:',
+            '[NOTIFICATIONS] Resultado da permissão:',
             permission
         );
 
@@ -245,6 +351,10 @@ export async function requestAdminNotificationPermission() {
         if (
             permission !== 'granted'
         ) {
+
+            console.warn(
+                '[NOTIFICATIONS] Permissão não concedida.'
+            );
 
             return false;
 
@@ -256,7 +366,21 @@ export async function requestAdminNotificationPermission() {
     } catch (error) {
 
         console.error(
-            '[NOTIFICATIONS] Erro ao solicitar permissão:',
+            '[NOTIFICATIONS] Erro ao solicitar permissão:'
+        );
+
+        console.error(
+            '[NOTIFICATIONS] Código:',
+            error?.code
+        );
+
+        console.error(
+            '[NOTIFICATIONS] Mensagem:',
+            error?.message
+        );
+
+        console.error(
+            '[NOTIFICATIONS] Erro completo:',
             error
         );
 
