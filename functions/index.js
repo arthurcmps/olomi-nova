@@ -6,7 +6,7 @@ const { getFirestore, Timestamp, FieldValue } = require("firebase-admin/firestor
 const axios = require("axios");
 const { MercadoPagoConfig, Payment } = require("mercadopago");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
-
+const { getMessaging } = require("firebase-admin/messaging");
 initializeApp();
 
 // ============================================================
@@ -69,6 +69,333 @@ exports.atualizarMetricas = onDocumentWritten(
                         { merge: true }
                     );
             }
+        }
+    }
+);
+
+// ============================================================
+// NOTIFICAÇÃO DE NOVO PEDIDO PARA ADMINISTRADORES
+// ============================================================
+
+exports.notificarNovoPedido = onDocumentCreated(
+    {
+        region: "southamerica-east1",
+        document: "orders/{orderId}",
+    },
+    async (event) => {
+        const orderSnapshot = event.data;
+
+        if (!orderSnapshot) {
+            logger.warn(
+                "Novo pedido sem snapshot de dados."
+            );
+            return;
+        }
+
+        const order =
+            orderSnapshot.data();
+
+        const orderId =
+            event.params.orderId;
+
+        const customerName =
+            String(
+                order?.customer?.name ||
+                "Cliente"
+            ).trim();
+
+        const total =
+            Number(
+                order?.total || 0
+            );
+
+        const totalFormatado =
+            total.toLocaleString(
+                "pt-BR",
+                {
+                    style: "currency",
+                    currency: "BRL",
+                }
+            );
+
+        try {
+            const db =
+                getFirestore();
+
+            // ========================================================
+            // BUSCA OS TOKENS REGISTRADOS
+            // ========================================================
+
+            const tokenSnapshot =
+                await db
+                    .collection(
+                        "notificationTokens"
+                    )
+                    .get();
+
+            if (
+                tokenSnapshot.empty
+            ) {
+                logger.info(
+                    "Nenhum token de notificação registrado."
+                );
+                return;
+            }
+
+            // ========================================================
+            // GARANTE QUE SOMENTE ADMINS RECEBAM
+            // ========================================================
+
+            const tokenDocs =
+                tokenSnapshot.docs;
+
+            const uidSet =
+                new Set();
+
+            for (
+                const tokenDoc of tokenDocs
+            ) {
+                const uid =
+                    String(
+                        tokenDoc.data()?.uid ||
+                        ""
+                    ).trim();
+
+                if (uid) {
+                    uidSet.add(uid);
+                }
+            }
+
+            const uidList =
+                Array.from(uidSet);
+
+            if (
+                uidList.length === 0
+            ) {
+                logger.info(
+                    "Nenhum token associado a usuário válido."
+                );
+                return;
+            }
+
+            const roleRefs =
+                uidList.map(
+                    (uid) =>
+                        db
+                            .collection("roles")
+                            .doc(uid)
+                );
+
+            const roleDocs =
+                await db.getAll(
+                    ...roleRefs
+                );
+
+            const adminUids =
+                new Set();
+
+            for (
+                const roleDoc of roleDocs
+            ) {
+                if (
+                    roleDoc.exists &&
+                    roleDoc.data()?.admin === true
+                ) {
+                    adminUids.add(
+                        roleDoc.id
+                    );
+                }
+            }
+
+            const tokens =
+                tokenDocs
+                    .filter(
+                        (tokenDoc) => {
+                            const data =
+                                tokenDoc.data();
+
+                            return (
+                                adminUids.has(
+                                    String(
+                                        data?.uid ||
+                                        ""
+                                    ).trim()
+                                ) &&
+                                String(
+                                    data?.token ||
+                                    ""
+                                ).trim()
+                            );
+                        }
+                    )
+                    .map(
+                        (tokenDoc) =>
+                            String(
+                                tokenDoc.data().token
+                            ).trim()
+                    );
+
+            if (
+                tokens.length === 0
+            ) {
+                logger.info(
+                    "Nenhum token de administrador disponível."
+                );
+                return;
+            }
+
+            // ========================================================
+            // ENVIA A NOTIFICAÇÃO
+            // ========================================================
+
+            const messaging =
+                getMessaging();
+
+            const message = {
+                notification: {
+                    title:
+                        "Novo pedido recebido",
+
+                    body:
+                        `${customerName} realizou um pedido de ${totalFormatado}.`,
+                },
+
+                data: {
+                    orderId:
+                        String(orderId),
+
+                    type:
+                        "new_order",
+                },
+
+                webpush: {
+                    notification: {
+                        icon:
+                            "/favicon.ico",
+
+                        badge:
+                            "/favicon.ico",
+
+                        requireInteraction:
+                            true,
+                    },
+                },
+            };
+
+            // FCM permite no máximo 500 tokens por envio.
+            const tokenChunks = [];
+
+            for (
+                let i = 0;
+                i < tokens.length;
+                i += 500
+            ) {
+                tokenChunks.push(
+                    tokens.slice(
+                        i,
+                        i + 500
+                    )
+                );
+            }
+
+            let successCount = 0;
+            let failureCount = 0;
+
+            for (
+                const tokenChunk of tokenChunks
+            ) {
+                const response =
+                    await messaging
+                        .sendEachForMulticast({
+                            tokens:
+                                tokenChunk,
+
+                            ...message,
+                        });
+
+                successCount +=
+                    response.successCount;
+
+                failureCount +=
+                    response.failureCount;
+
+                // ====================================================
+                // REMOVE TOKENS INVÁLIDOS
+                // ====================================================
+
+                for (
+                    let i = 0;
+                    i <
+                    response.responses.length;
+                    i++
+                ) {
+                    const sendResponse =
+                        response.responses[i];
+
+                    if (
+                        sendResponse.success
+                    ) {
+                        continue;
+                    }
+
+                    const errorCode =
+                        sendResponse.error?.code;
+
+                    if (
+                        errorCode ===
+                        "messaging/registration-token-not-registered" ||
+                        errorCode ===
+                        "messaging/invalid-registration-token"
+                    ) {
+                        const invalidToken =
+                            tokenChunk[i];
+
+                        await db
+                            .collection(
+                                "notificationTokens"
+                            )
+                            .doc(
+                                invalidToken
+                            )
+                            .delete();
+
+                        logger.info(
+                            "Token FCM inválido removido.",
+                            {
+                                token:
+                                    invalidToken,
+                            }
+                        );
+                    }
+                }
+            }
+
+            logger.info(
+                "Notificação de novo pedido enviada.",
+                {
+                    orderId,
+                    successCount,
+                    failureCount,
+                    totalTokens:
+                        tokens.length,
+                }
+            );
+
+        } catch (error) {
+            logger.error(
+                "Erro ao enviar notificação de novo pedido.",
+                {
+                    orderId,
+                    message:
+                        error?.message,
+
+                    code:
+                        error?.code,
+                }
+            );
+
+            // A notificação não pode interromper
+            // nem invalidar a criação do pedido.
         }
     }
 );
