@@ -264,7 +264,7 @@ button { cursor: pointer; }
     .main-nav.is-open { display: flex; }
     .nav-link { width: 100%; }
     .header-actions { margin-left: 0; order: 3; }
-    .header-search, #admin-link-container, #user-navigation { display: none; }
+    .header-search { display: none; }
     .hero-inner { grid-template-columns: 1fr; min-height: 620px; }
     .hero-copy { padding: 72px 0 20px; }
     .hero-art { min-height: 250px; height: 250px; }
