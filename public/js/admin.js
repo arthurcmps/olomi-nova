@@ -1,6 +1,12 @@
 import { auth, db, storage } from './firebase.js';
 
 import {
+    initializeAdminNotifications,
+    requestAdminNotificationPermission,
+    setupForegroundNotifications
+} from './notifications.js';
+
+import {
     ref as storageRef,
     uploadBytes,
     getDownloadURL,
@@ -285,6 +291,26 @@ const couponsActiveEl =
 const couponsInactiveEl =
     document.getElementById('coupons-inactive');
 
+const notificationStatusTitleEl =
+    document.getElementById(
+        'notification-status-title'
+    );
+
+const notificationStatusDescriptionEl =
+    document.getElementById(
+        'notification-status-description'
+    );
+
+const notificationStatusBadgeEl =
+    document.getElementById(
+        'notification-status-badge'
+    );
+
+const enableNotificationsButtonEl =
+    document.getElementById(
+        'enable-notifications-button'
+    );
+
 
 /* =========================================================
    UTILITÁRIOS
@@ -429,6 +455,123 @@ function getStatusInfo(status) {
             };
 
     }
+
+}
+
+function updateNotificationSettingsUI() {
+
+    if (
+        !notificationStatusTitleEl ||
+        !notificationStatusDescriptionEl ||
+        !notificationStatusBadgeEl ||
+        !enableNotificationsButtonEl
+    ) {
+        return;
+    }
+
+
+    if (
+        !('Notification' in window)
+    ) {
+
+        notificationStatusTitleEl.textContent =
+            'Notificações não suportadas';
+
+        notificationStatusDescriptionEl.textContent =
+            'Este navegador não oferece suporte às notificações utilizadas pelo painel.';
+
+        notificationStatusBadgeEl.textContent =
+            'Indisponíveis';
+
+        notificationStatusBadgeEl.className =
+            'status-badge status-inactive';
+
+        enableNotificationsButtonEl.disabled =
+            true;
+
+        enableNotificationsButtonEl.textContent =
+            'Indisponível';
+
+        return;
+
+    }
+
+
+    const permission =
+        Notification.permission;
+
+
+    if (
+        permission === 'granted'
+    ) {
+
+        notificationStatusTitleEl.textContent =
+            'Notificações ativadas';
+
+        notificationStatusDescriptionEl.textContent =
+            'Este dispositivo está autorizado a receber notificações de novos pedidos.';
+
+        notificationStatusBadgeEl.textContent =
+            'Ativas';
+
+        notificationStatusBadgeEl.className =
+            'status-badge status-active';
+
+        enableNotificationsButtonEl.textContent =
+            'Notificações ativadas';
+
+        enableNotificationsButtonEl.disabled =
+            true;
+
+        return;
+
+    }
+
+
+    if (
+        permission === 'denied'
+    ) {
+
+        notificationStatusTitleEl.textContent =
+            'Notificações bloqueadas';
+
+        notificationStatusDescriptionEl.textContent =
+            'As notificações foram bloqueadas pelo navegador. Para ativá-las, altere a permissão de notificações nas configurações do navegador.';
+
+        notificationStatusBadgeEl.textContent =
+            'Bloqueadas';
+
+        notificationStatusBadgeEl.className =
+            'status-badge status-inactive';
+
+        enableNotificationsButtonEl.textContent =
+            'Notificações bloqueadas';
+
+        enableNotificationsButtonEl.disabled =
+            true;
+
+        return;
+
+    }
+
+
+    notificationStatusTitleEl.textContent =
+        'Notificações desativadas';
+
+    notificationStatusDescriptionEl.textContent =
+        'Ative as notificações para receber avisos de novos pedidos mesmo quando o painel não estiver aberto.';
+
+    notificationStatusBadgeEl.textContent =
+        'Desativadas';
+
+    notificationStatusBadgeEl.className =
+        'status-badge status-inactive';
+
+    enableNotificationsButtonEl.disabled =
+        false;
+
+    enableNotificationsButtonEl.textContent =
+        'Ativar notificações';
 
 }
 
@@ -2850,6 +2993,69 @@ if (couponsTableBodyEl) {
                 );
 
             }
+
+        }
+    );
+
+}
+
+if (
+    enableNotificationsButtonEl
+) {
+
+    enableNotificationsButtonEl.addEventListener(
+        'click',
+        async () => {
+
+            enableNotificationsButtonEl.disabled =
+                true;
+
+            enableNotificationsButtonEl.textContent =
+                'Ativando...';
+
+
+            const success =
+                await requestAdminNotificationPermission();
+
+
+            updateNotificationSettingsUI();
+
+
+            if (success) {
+
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Notificações ativadas',
+                    text: 'Este dispositivo receberá avisos de novos pedidos.',
+                    timer: 1800,
+                    showConfirmButton: false
+                });
+
+                return;
+
+            }
+
+
+            if (
+                Notification.permission === 'denied'
+            ) {
+
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Notificações bloqueadas',
+                    text: 'O navegador bloqueou as notificações. Altere a permissão nas configurações do navegador para ativá-las.'
+                });
+
+                return;
+
+            }
+
+
+            enableNotificationsButtonEl.disabled =
+                false;
+
+            enableNotificationsButtonEl.textContent =
+                'Ativar notificações';
 
         }
     );
@@ -6613,6 +6819,28 @@ async function initializeAdmin(user) {
     console.log('[ADMIN] 3. Usuário autorizado.');
 
     populateAdminUser(user);
+
+    console.log(
+        '[ADMIN] 4. populateAdminUser concluído.'
+    );
+
+    setupForegroundNotifications();
+
+    const notificationsReady =
+        await initializeAdminNotifications();
+
+    console.log(
+        '[ADMIN] 4.2. Notificações administrativas:',
+        notificationsReady
+            ? 'ativas'
+            : 'não ativadas'
+    );
+
+    updateNotificationSettingsUI();
+
+    console.log(
+        '[ADMIN] 4.1. Foreground notifications configurado.'
+    );
 
     console.log('[ADMIN] 4. populateAdminUser concluído.');
 

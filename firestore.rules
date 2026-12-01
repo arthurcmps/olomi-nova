@@ -98,5 +98,26 @@ service cloud.firestore {
     match /shippingQuotes/{quoteId} {
       allow read, write: if false;
     }
+
+        // Tokens de notificações dos administradores.
+    // Cada administrador só pode registrar/alterar
+    // tokens associados ao próprio UID.
+    match /notificationTokens/{tokenId} {
+
+      allow create: if isAdmin() &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.token == tokenId;
+
+      allow update: if isAdmin() &&
+        resource.data.uid == request.auth.uid &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.token == tokenId;
+
+      allow delete: if isAdmin() &&
+        resource.data.uid == request.auth.uid;
+
+      allow read: if isAdmin() &&
+        resource.data.uid == request.auth.uid;
+    }
   }
 }

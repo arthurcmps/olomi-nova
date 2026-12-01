@@ -62,12 +62,10 @@ body {
     min-height: 100vh;
 
     background:
-        linear-gradient(
-            135deg,
+        linear-gradient(135deg,
             #f6ead5 0%,
             #fffaf1 48%,
-            #ead9bf 100%
-        );
+            #ead9bf 100%);
 
     color: var(--admin-text);
 
@@ -116,11 +114,9 @@ a {
     padding: 24px;
 
     background:
-        linear-gradient(
-            135deg,
+        linear-gradient(135deg,
             var(--admin-wine),
-            var(--admin-ink)
-        );
+            var(--admin-ink));
 }
 
 
@@ -213,11 +209,9 @@ a {
     padding: 28px 18px 20px;
 
     background:
-        linear-gradient(
-            180deg,
+        linear-gradient(180deg,
             var(--admin-wine) 0%,
-            var(--admin-ink) 100%
-        );
+            var(--admin-ink) 100%);
 
     color: var(--admin-cream);
 
@@ -375,11 +369,9 @@ a {
     color: var(--admin-white);
 
     background:
-        linear-gradient(
-            90deg,
+        linear-gradient(90deg,
             rgba(197, 106, 24, 0.28),
-            rgba(226, 166, 43, 0.12)
-        );
+            rgba(226, 166, 43, 0.12));
 
     box-shadow:
         inset 3px 0 0 var(--admin-gold);
@@ -593,11 +585,9 @@ a {
     border-radius: 50%;
 
     background:
-        linear-gradient(
-            135deg,
+        linear-gradient(135deg,
             var(--admin-wine),
-            var(--admin-accent)
-        );
+            var(--admin-accent));
 
     color: var(--admin-cream);
 
@@ -906,8 +896,7 @@ a {
     display: grid;
 
     grid-template-columns:
-        minmax(0, 1.55fr)
-        minmax(280px, 0.85fr);
+        minmax(0, 1.55fr) minmax(280px, 0.85fr);
 
     gap: 20px;
 }
@@ -969,10 +958,7 @@ a {
     display: grid;
 
     grid-template-columns:
-        minmax(150px, 1.3fr)
-        minmax(100px, 0.7fr)
-        minmax(90px, 0.6fr)
-        auto;
+        minmax(150px, 1.3fr) minmax(100px, 0.7fr) minmax(90px, 0.6fr) auto;
 
     align-items: center;
 
@@ -1404,11 +1390,9 @@ a {
     padding: 24px;
 
     background:
-        linear-gradient(
-            135deg,
+        linear-gradient(135deg,
             var(--admin-wine),
-            var(--admin-ink)
-        );
+            var(--admin-ink));
 }
 
 
@@ -1854,7 +1838,7 @@ a {
 }
 
 
-.product-table-name > div:last-child {
+.product-table-name>div:last-child {
     display: flex;
 
     flex-direction: column;
@@ -3382,7 +3366,7 @@ a {
     }
 
 
-    .coupons-toolbar-actions > * {
+    .coupons-toolbar-actions>* {
         width: 100%;
     }
 
@@ -3533,4 +3517,287 @@ a {
 
         width: auto;
     }
+}
+
+/* =========================================================
+   CONFIGURAÇÕES
+   ========================================================= */
+
+.settings-card {
+    padding: 0;
+    overflow: hidden;
+}
+
+
+.settings-card-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 18px;
+
+    padding: 26px 28px;
+
+    border-bottom:
+        1px solid var(--admin-border);
+
+    background:
+        linear-gradient(135deg,
+            rgba(53, 19, 19, 0.035),
+            rgba(197, 106, 24, 0.035));
+}
+
+
+.settings-card-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 48px;
+    height: 48px;
+
+    flex: 0 0 48px;
+
+    border-radius: 14px;
+
+    background:
+        rgba(197, 106, 24, 0.10);
+
+    color:
+        var(--admin-accent);
+
+    font-size: 20px;
+}
+
+
+.settings-card-header h3 {
+    margin: 5px 0 5px;
+
+    color:
+        var(--admin-wine);
+
+    font-family:
+        var(--font-display);
+
+    font-size: 25px;
+
+    font-weight: 400;
+}
+
+
+.settings-card-header p {
+    margin: 0;
+
+    color:
+        var(--admin-muted);
+
+    font-size: 11px;
+
+    line-height: 1.6;
+}
+
+
+.settings-card-body {
+    padding: 28px;
+}
+
+
+.settings-status {
+    display: flex;
+
+    align-items: center;
+
+    justify-content: space-between;
+
+    gap: 24px;
+
+    padding-bottom: 24px;
+
+    border-bottom:
+        1px solid var(--admin-border);
+}
+
+
+.settings-status strong {
+    display: block;
+
+    color:
+        var(--admin-wine);
+
+    font-family:
+        var(--font-ui);
+
+    font-size: 13px;
+
+    font-weight: 800;
+}
+
+
+.settings-status p {
+    max-width: 650px;
+
+    margin: 6px 0 0;
+
+    color:
+        var(--admin-muted);
+
+    font-size: 11px;
+
+    line-height: 1.6;
+}
+
+
+.settings-status .status-badge {
+    flex: 0 0 auto;
+}
+
+
+.settings-info {
+    display: grid;
+
+    grid-template-columns:
+        repeat(2, minmax(0, 1fr));
+
+    gap: 16px;
+
+    margin-top: 24px;
+}
+
+
+.settings-info-item {
+    display: flex;
+
+    align-items: flex-start;
+
+    gap: 13px;
+
+    padding: 17px;
+
+    border:
+        1px solid var(--admin-border);
+
+    border-radius: 14px;
+
+    background:
+        rgba(255, 250, 241, 0.72);
+}
+
+
+.settings-info-icon {
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    width: 34px;
+    height: 34px;
+
+    flex: 0 0 34px;
+
+    border-radius: 10px;
+
+    background:
+        rgba(197, 106, 24, 0.08);
+
+    color:
+        var(--admin-accent);
+
+    font-size: 13px;
+
+    font-weight: 800;
+}
+
+
+.settings-info-item strong {
+    display: block;
+
+    color:
+        var(--admin-wine);
+
+    font-family:
+        var(--font-ui);
+
+    font-size: 11px;
+
+    font-weight: 800;
+}
+
+
+.settings-info-item p {
+    margin: 5px 0 0;
+
+    color:
+        var(--admin-muted);
+
+    font-size: 10px;
+
+    line-height: 1.55;
+}
+
+
+.settings-actions {
+    display: flex;
+
+    justify-content: flex-end;
+
+    margin-top: 24px;
+
+    padding-top: 20px;
+
+    border-top:
+        1px solid var(--admin-border);
+}
+
+
+.settings-actions .primary-button {
+    min-width: 190px;
+}
+
+
+.settings-card-secondary {
+    margin-top: 24px;
+}
+
+
+@media (max-width: 720px) {
+
+    .settings-card-header {
+        padding: 21px 20px;
+    }
+
+
+    .settings-card-body {
+        padding: 20px;
+    }
+
+
+    .settings-status {
+        align-items: flex-start;
+
+        flex-direction: column;
+
+        gap: 14px;
+    }
+
+
+    .settings-status .status-badge {
+        align-self: flex-start;
+    }
+
+
+    .settings-info {
+        grid-template-columns: 1fr;
+
+        gap: 12px;
+    }
+
+
+    .settings-actions {
+        justify-content: stretch;
+    }
+
+
+    .settings-actions .primary-button {
+        width: 100%;
+    }
+
 }

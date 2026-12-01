@@ -3,9 +3,10 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.3/fireba
 import { initializeFirestore } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-auth.js";
 import { getStorage } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-storage.js";
+import { getMessaging } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-messaging.js";
 
 // ==========================================
-// 1. CREDENCIAIS DO PROJETO (Não altere as suas chaves!)
+// 1. CREDENCIAIS DO PROJETO
 // ==========================================
 const firebaseConfig = {
   apiKey: "AIzaSyBF12hSZxCHFCp8PYq_p8kEvtZS_JbhC0k",
@@ -23,19 +24,36 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 // ==========================================
-// 3. BLINDAGEM DO FIRESTORE CONTRA O SAFARI (APPLE)
+// 3. FIRESTORE
 // ==========================================
-// Utilizamos o initializeFirestore forçando o Long Polling
-// para impedir que o iPhone bloqueie a conexão WebSockets.
+// Forçamos Long Polling para manter a compatibilidade
+// com ambientes como Safari/iPhone.
 const db = initializeFirestore(app, {
-    experimentalForceLongPolling: true
+  experimentalForceLongPolling: true
 });
 
 // ==========================================
-// 4. INICIALIZAÇÃO DA AUTENTICAÇÃO
+// 4. AUTENTICAÇÃO
 // ==========================================
 const auth = getAuth(app);
+
+// ==========================================
+// 5. STORAGE
+// ==========================================
 const storage = getStorage(app);
 
-// Exporta as variáveis para serem usadas em outros arquivos (main.js, catalogo.js, admin.js)
-export { app, db, auth, storage };
+// ==========================================
+// 6. FIREBASE CLOUD MESSAGING
+// ==========================================
+const messaging = getMessaging(app);
+
+// ==========================================
+// EXPORTAÇÕES
+// ==========================================
+export {
+  app,
+  db,
+  auth,
+  storage,
+  messaging
+};
