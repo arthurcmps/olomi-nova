@@ -1220,6 +1220,22 @@ function renderProductsTable(products) {
 
 }
 
+function setProductEditorVisibility(isVisible) {
+
+    if (!productEditorEl) {
+        return;
+    }
+
+    productEditorEl.hidden =
+        !isVisible;
+
+    document.body.classList.toggle(
+        'product-modal-open',
+        isVisible
+    );
+
+}
+
 function openNewProductEditor() {
 
     // Limpa o ID do produto para indicar
@@ -1252,14 +1268,8 @@ function openNewProductEditor() {
             'Novo produto';
     }
 
-    // Exibe o editor
-    productEditorEl.hidden = false;
-
-    // Leva o usuário até o formulário
-    productEditorEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start'
-    });
+    // Exibe o modal
+    setProductEditorVisibility(true);
 
 }
 
@@ -1328,12 +1338,7 @@ if (saveButton) {
 
     renderCurrentProductImages(product);
 
-    productEditorEl.hidden = false;
-
-    productEditorEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start'
-    });
+    setProductEditorVisibility(true);
 }
 
 function renderCurrentProductImages(product) {
@@ -2140,9 +2145,7 @@ let savedProductId = productId;
 
         renderProductsTable(adminProducts);
 
-        if (productEditorEl) {
-            productEditorEl.hidden = true;
-        }
+        setProductEditorVisibility(false);
 
         Swal.fire({
             icon: 'success',
@@ -2417,7 +2420,8 @@ async function deleteProduct(productId) {
             productIdEl.value === productId
         ) {
 
-            productEditorEl.hidden = true;
+            setProductEditorVisibility(false);
+
             productFormEl.reset();
 
         }
@@ -2826,9 +2830,7 @@ if (cancelProductEditEl) {
         'click',
         () => {
 
-            if (productEditorEl) {
-                productEditorEl.hidden = true;
-            }
+            setProductEditorVisibility(false);
 
             if (productFormEl) {
                 productFormEl.reset();
