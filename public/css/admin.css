@@ -4394,3 +4394,262 @@ body.product-modal-open {
         width: 100%;
     }
 }
+
+/* =========================================================
+   PRODUTOS — RESPONSIVIDADE MOBILE
+   ========================================================= */
+
+@media (max-width: 720px) {
+
+    #products-table-wrapper {
+        overflow-x: visible;
+        padding: 0 17px 17px;
+    }
+
+
+    #products-table-wrapper .admin-table {
+        width: 100%;
+        min-width: 0;
+        border-collapse: separate;
+        border-spacing: 0 12px;
+    }
+
+
+    #products-table-wrapper .admin-table thead {
+        display: none;
+    }
+
+
+    #products-table-wrapper .admin-table tbody {
+        display: block;
+        width: 100%;
+    }
+
+
+    #products-table-wrapper .admin-table tbody tr {
+        display: block;
+
+        width: 100%;
+        margin: 0 0 12px;
+
+        border: 1px solid var(--admin-border);
+        border-radius: 16px;
+
+        background: var(--admin-paper);
+
+        box-shadow:
+            0 8px 24px rgba(53, 19, 19, 0.06);
+    }
+
+
+    #products-table-wrapper .admin-table tbody tr:last-child {
+        margin-bottom: 0;
+    }
+
+
+    #products-table-wrapper .admin-table tbody tr:hover {
+        background: var(--admin-paper);
+    }
+
+
+    #products-table-wrapper .admin-table tbody td {
+        display: flex;
+
+        align-items: flex-start;
+
+        justify-content: space-between;
+
+        gap: 16px;
+
+        width: 100%;
+        box-sizing: border-box;
+
+        padding: 13px 15px;
+
+        border-bottom: 1px solid var(--admin-border);
+
+        text-align: right;
+    }
+
+
+    #products-table-wrapper .admin-table tbody td:last-child {
+        border-bottom: 0;
+    }
+
+
+    #products-table-wrapper .admin-table tbody td::before {
+        flex: 0 0 auto;
+
+        color: var(--admin-muted);
+
+        font-family: var(--font-ui);
+
+        font-size: 8px;
+
+        font-weight: 800;
+
+        letter-spacing: 0.08em;
+
+        text-align: left;
+
+        text-transform: uppercase;
+    }
+
+
+    #products-table-wrapper .admin-table tbody td:nth-child(1)::before {
+        content: "Produto";
+    }
+
+
+    #products-table-wrapper .admin-table tbody td:nth-child(2)::before {
+        content: "Categoria";
+    }
+
+
+    #products-table-wrapper .admin-table tbody td:nth-child(3)::before {
+        content: "Preço";
+    }
+
+
+    #products-table-wrapper .admin-table tbody td:nth-child(4)::before {
+        content: "Estoque";
+    }
+
+
+    #products-table-wrapper .admin-table tbody td:nth-child(5)::before {
+        content: "Ações";
+    }
+
+
+    #products-table-wrapper .product-table-name {
+        min-width: 0;
+
+        max-width: 70%;
+
+        text-align: right;
+    }
+
+
+    #products-table-wrapper .product-table-name strong,
+    #products-table-wrapper .product-table-name span {
+        overflow-wrap: anywhere;
+
+        text-align: right;
+    }
+
+
+    #products-table-wrapper .product-table-image {
+        width: 42px;
+        height: 42px;
+
+        flex: 0 0 42px;
+    }
+
+
+    #products-table-wrapper .product-price-cell {
+        align-items: flex-end;
+
+        text-align: right;
+    }
+
+
+    #products-table-wrapper .table-actions {
+        display: flex;
+
+        align-items: center;
+        justify-content: flex-end;
+
+        flex-wrap: wrap;
+
+        gap: 8px;
+
+        width: 100%;
+    }
+
+
+    #products-table-wrapper .table-action-button {
+        min-height: 38px;
+    }
+
+}
+
+/* =========================================================
+   PRODUTOS — AJUSTES FINOS DOS CARDS MOBILE
+   ========================================================= */
+
+@media (max-width: 720px) {
+
+    #products-table-wrapper {
+        box-sizing: border-box;
+        width: 100%;
+    }
+
+    #products-table-wrapper .admin-table tbody td {
+        min-width: 0;
+    }
+
+    /* Rótulos com largura previsível */
+    #products-table-wrapper .admin-table tbody td::before {
+        flex: 0 0 64px;
+        min-width: 0;
+    }
+
+    /* Nome, imagem e identificação do produto */
+    #products-table-wrapper .product-table-name {
+        flex: 1 1 0;
+        width: 0;
+        min-width: 0;
+        max-width: none;
+        gap: 9px;
+    }
+
+    #products-table-wrapper .product-table-name>div:last-child {
+        flex: 1 1 0;
+        width: 0;
+        min-width: 0;
+    }
+
+    #products-table-wrapper .product-table-name strong {
+        overflow: visible;
+        white-space: normal;
+        text-overflow: clip;
+        overflow-wrap: anywhere;
+    }
+
+    #products-table-wrapper .product-table-name span {
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    #products-table-wrapper .product-table-image {
+        width: 42px;
+        height: 42px;
+        flex: 0 0 42px;
+    }
+
+    /* Preço */
+    #products-table-wrapper .product-price-cell,
+    #products-table-wrapper td>strong {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    /* Botões de editar e excluir */
+    #products-table-wrapper .table-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        flex: 1 1 0;
+        min-width: 0;
+        gap: 8px;
+    }
+
+    #products-table-wrapper .table-action-button {
+        width: 100%;
+        min-width: 0;
+        min-height: 38px;
+        padding: 0 6px;
+        font-size: 8px;
+        white-space: nowrap;
+    }
+
+}
