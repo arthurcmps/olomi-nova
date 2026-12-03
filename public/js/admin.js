@@ -2594,15 +2594,39 @@ if (closeOrderDetailsEl) {
 
             if (orderDetailsEl) {
 
-                orderDetailsEl.hidden =
-                    true;
+                orderDetailsEl.hidden = true;
 
             }
+
+            document.body.classList.remove(
+                'order-modal-open'
+            );
 
         }
     );
 
 }
+
+document.addEventListener(
+    'keydown',
+    event => {
+
+        if (
+            event.key === 'Escape' &&
+            orderDetailsEl &&
+            !orderDetailsEl.hidden
+        ) {
+
+            orderDetailsEl.hidden = true;
+
+            document.body.classList.remove(
+                'order-modal-open'
+            );
+
+        }
+
+    }
+);
 
 if (saveOrderStatusEl) {
 
@@ -3765,10 +3789,7 @@ function openOrderDetails(orderId) {
     orderDetailsEl.hidden = false;
 
 
-    orderDetailsEl.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start'
-    });
+    document.body.classList.add('order-modal-open');
 
 }
 

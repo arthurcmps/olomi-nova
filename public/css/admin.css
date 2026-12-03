@@ -3801,3 +3801,293 @@ a {
     }
 
 }
+
+/* =========================================================
+   PEDIDOS — RESPONSIVIDADE MOBILE
+   ========================================================= */
+
+@media (max-width: 720px) {
+
+    #orders-table-wrapper {
+        overflow-x: visible;
+        padding: 0 17px 17px;
+    }
+
+
+    #orders-table-wrapper .admin-table {
+        width: 100%;
+        min-width: 0;
+        border-collapse: separate;
+        border-spacing: 0 12px;
+    }
+
+
+    #orders-table-wrapper .admin-table thead {
+        display: none;
+    }
+
+
+    #orders-table-wrapper .admin-table tbody {
+        display: block;
+        width: 100%;
+    }
+
+
+    #orders-table-wrapper .admin-table tbody tr {
+        display: block;
+
+        width: 100%;
+        margin: 0;
+
+        border: 1px solid var(--admin-border);
+        border-radius: 16px;
+
+        background: var(--admin-paper);
+
+        box-shadow:
+            0 8px 24px rgba(53, 19, 19, 0.06);
+    }
+
+
+    #orders-table-wrapper .admin-table tbody tr:hover {
+        background: var(--admin-paper);
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td {
+        display: flex;
+
+        align-items: flex-start;
+
+        justify-content: space-between;
+
+        gap: 16px;
+
+        width: 100%;
+        box-sizing: border-box;
+
+        padding: 13px 15px;
+
+        border-bottom: 1px solid var(--admin-border);
+
+        text-align: right;
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td:last-child {
+        border-bottom: 0;
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td::before {
+        flex: 0 0 auto;
+
+        color: var(--admin-muted);
+
+        font-family: var(--font-ui);
+
+        font-size: 8px;
+
+        font-weight: 800;
+
+        letter-spacing: 0.08em;
+
+        text-align: left;
+
+        text-transform: uppercase;
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td:nth-child(1)::before {
+        content: "Pedido";
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td:nth-child(2)::before {
+        content: "Cliente";
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td:nth-child(3)::before {
+        content: "Data";
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td:nth-child(4)::before {
+        content: "Total";
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td:nth-child(5)::before {
+        content: "Status";
+    }
+
+
+    #orders-table-wrapper .admin-table tbody td:nth-child(6)::before {
+        content: "Ações";
+    }
+
+
+    #orders-table-wrapper .order-table-id,
+    #orders-table-wrapper .order-table-customer {
+        min-width: 0;
+
+        text-align: right;
+    }
+
+
+    #orders-table-wrapper .order-table-id strong,
+    #orders-table-wrapper .order-table-customer strong {
+        display: block;
+
+        overflow-wrap: anywhere;
+        text-align: right;
+    }
+
+
+    #orders-table-wrapper .order-table-id span,
+    #orders-table-wrapper .order-table-customer span {
+        display: block;
+
+        overflow-wrap: anywhere;
+        text-align: right;
+    }
+
+
+    #orders-table-wrapper .table-actions {
+        display: flex;
+
+        align-items: center;
+        justify-content: flex-end;
+
+        flex-wrap: wrap;
+
+        gap: 8px;
+
+        width: 100%;
+    }
+
+
+    #orders-table-wrapper .table-action-button {
+        min-height: 38px;
+    }
+
+}
+
+/* =========================================================
+   PEDIDOS — MODAL DE DETALHES
+   ========================================================= */
+
+#order-details {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+
+    display: block;
+
+    width: 100%;
+    height: 100dvh;
+
+    margin: 0;
+    padding: 30px;
+
+    box-sizing: border-box;
+
+    background: rgba(30, 27, 46, 0.58);
+
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    scrollbar-width: thin;
+}
+
+#order-details[hidden] {
+    display: none;
+}
+
+
+/*
+ * Cabeçalho e conteúdo ficam empilhados
+ * e formam visualmente um único modal.
+ */
+#order-details .order-details-header,
+#order-details .order-details-content {
+    width: min(100%, 920px);
+
+    margin-left: auto;
+    margin-right: auto;
+
+    box-sizing: border-box;
+
+    background: var(--admin-paper);
+}
+
+
+/*
+ * Cabeçalho do modal.
+ */
+#order-details .order-details-header {
+    border-radius: 20px 20px 0 0;
+
+    flex: 0 0 auto;
+}
+
+
+/*
+ * Conteúdo do modal.
+ */
+#order-details .order-details-content {
+    border-radius: 0 0 20px 20px;
+
+    flex: 0 0 auto;
+
+    padding-bottom: 30px;
+}
+
+
+/*
+ * Impede a página atrás do modal
+ * de continuar rolando.
+ */
+body.order-modal-open {
+    overflow: hidden;
+}
+
+
+/* =========================================================
+   MODAL — MOBILE
+   ========================================================= */
+
+@media (max-width: 720px) {
+
+    #order-details {
+        padding: 12px;
+
+        height: 100dvh;
+    }
+
+
+    #order-details .order-details-header {
+        border-radius: 16px 16px 0 0;
+
+        padding: 20px;
+    }
+
+
+    #order-details .order-details-content {
+        border-radius: 0 0 16px 16px;
+
+        padding: 0 20px 20px;
+    }
+
+
+    #order-details .order-details-header h3 {
+        font-size: 24px;
+    }
+
+
+    #order-details .order-details-header .secondary-button {
+        width: 100%;
+    }
+
+}
