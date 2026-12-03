@@ -4179,3 +4179,127 @@ body.order-modal-open {
     }
 
 }
+
+/* =========================================================
+   PRODUTOS — MODAL DE CRIAÇÃO / EDIÇÃO
+   ========================================================= */
+
+#product-editor {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+
+    display: block;
+
+    width: 100%;
+    height: 100dvh;
+
+    margin: 0;
+    padding: 30px;
+
+    box-sizing: border-box;
+
+    background: rgba(30, 27, 46, 0.58);
+
+    overflow-y: auto;
+    overscroll-behavior: contain;
+
+    scrollbar-width: thin;
+}
+
+#product-editor[hidden] {
+    display: none;
+}
+
+/*
+ * O editor continua usando a estrutura atual:
+ * cabeçalho + formulário.
+ * Aqui apenas transformamos os dois em um
+ * painel central único.
+ */
+#product-editor .product-editor-header,
+#product-editor .product-form {
+    width: min(100%, 960px);
+
+    margin-left: auto;
+    margin-right: auto;
+
+    box-sizing: border-box;
+
+    background: var(--admin-paper);
+}
+
+/*
+ * Cabeçalho
+ */
+#product-editor .product-editor-header {
+    border-radius: 20px 20px 0 0;
+
+    flex: 0 0 auto;
+}
+
+/*
+ * Formulário
+ */
+#product-editor .product-form {
+    border-radius: 0 0 20px 20px;
+
+    flex: 0 0 auto;
+}
+
+/*
+ * Bloqueia a rolagem da página atrás do modal.
+ */
+body.product-modal-open {
+    overflow: hidden;
+}
+
+
+/* =========================================================
+   PRODUTOS — MODAL MOBILE
+   ========================================================= */
+
+@media (max-width: 720px) {
+
+    #product-editor {
+        padding: 12px;
+
+        height: 100dvh;
+    }
+
+    #product-editor .product-editor-header {
+        border-radius: 16px 16px 0 0;
+
+        padding: 20px;
+    }
+
+    #product-editor .product-form {
+        border-radius: 0 0 16px 16px;
+
+        padding: 20px;
+    }
+
+    #product-editor .product-editor-header h3 {
+        font-size: 24px;
+    }
+
+    #product-editor .product-editor-header .secondary-button {
+        width: 100%;
+    }
+
+    #product-editor .product-form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    #product-editor .form-field-full {
+        grid-column: auto;
+    }
+
+    #product-editor .product-form-actions {
+        justify-content: stretch;
+    }
+
+    #product-editor .product-form-actions button {
+        width: 100%;
+    }
+}
