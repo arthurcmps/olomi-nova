@@ -1,24 +1,43 @@
-const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
+const crypto = require("crypto");
+const {
+    onCall,
+    onRequest,
+    HttpsError,
+} = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { logger } = require("firebase-functions");
 const { defineSecret } = require("firebase-functions/params");
 const { initializeApp } = require("firebase-admin/app");
-const { getFirestore, Timestamp, FieldValue } = require("firebase-admin/firestore");
+const {
+    getFirestore,
+    Timestamp,
+    FieldValue,
+} = require("firebase-admin/firestore");
 const axios = require("axios");
-const { MercadoPagoConfig, Payment } = require("mercadopago");
+const {
+    MercadoPagoConfig,
+    Payment,
+} = require("mercadopago");
 const {
     onDocumentCreated,
     onDocumentWritten,
 } = require("firebase-functions/v2/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
+
 initializeApp();
 
 // ============================================================
 // FIREBASE SECRETS
 // ============================================================
 
-const MERCADOPAGO_ACCESS_TOKEN = defineSecret("MERCADOPAGO_ACCESS_TOKEN");
-//const MERCADOPAGO_WEBHOOK_ACCESS_TOKEN = defineSecret("MERCADOPAGO_WEBHOOK_ACCESS_TOKEN");
-const SUPERFRETE_TOKEN = defineSecret("SUPERFRETE_TOKEN");
+const MERCADOPAGO_ACCESS_TOKEN =
+    defineSecret("MERCADOPAGO_ACCESS_TOKEN");
+
+const MERCADOPAGO_WEBHOOK_SECRET =
+    defineSecret("MERCADOPAGO_WEBHOOK_SECRET");
+
+const SUPERFRETE_TOKEN =
+    defineSecret("SUPERFRETE_TOKEN");
 
 // ============================================================
 // PREÇO EFETIVO DO PRODUTO
@@ -448,6 +467,7 @@ exports.createorder = onCall(
         }
 
         const userId = request.auth.uid;
+
         const {
             items,
             customer,
@@ -480,642 +500,548 @@ exports.createorder = onCall(
             shipping?.method || ""
         ).trim().slice(0, 100);
 
-        if (
-            !quoteId ||
-            !selectedShippingMethod
-        ) {
+        if (!quoteId || !selectedShippingMethod) {
             throw new HttpsError(
                 "invalid-argument",
                 "Frete não selecionado."
             );
         }
 
+        const paymentMethodId = String(
+            payment?.payment_method_id || ""
+        ).trim();
+
+        if (!paymentMethodId) {
+            throw new HttpsError(
+                "invalid-argument",
+                "Método de pagamento inválido."
+            );
+        }
+
+        const reservationDurationMs = 60 * 60 * 1000;
+
         try {
-            const orderRef =
-                db.collection("orders").doc();
+            const orderRef = db.collection("orders").doc();
 
-            const result =
-                await db.runTransaction(
-                    async (transaction) => {
+            // ============================================================
+            // NORMALIZA E AGRUPA PRODUTOS REPETIDOS
+            // ============================================================
 
-                        // ====================================================
-                        // VALIDA PRODUTOS, PREÇOS E ESTOQUE
-                        // ====================================================
+            const quantitiesByProduct = new Map();
 
-                        const normalizedItems =
-                            items.map((item) => ({
-                                id: String(item?.id || "").trim(),
-                                qty: Number(item?.qty || 0),
-                            }));
+            for (const item of items) {
+                const id = String(item?.id || "").trim();
+                const qty = Number(item?.qty || 0);
+
+                if (
+                    !id ||
+                    !Number.isInteger(qty) ||
+                    qty <= 0
+                ) {
+                    throw new HttpsError(
+                        "invalid-argument",
+                        "Itens do carrinho inválidos."
+                    );
+                }
+
+                quantitiesByProduct.set(
+                    id,
+                    (quantitiesByProduct.get(id) || 0) + qty
+                );
+            }
+
+            const normalizedItems = Array.from(
+                quantitiesByProduct,
+                ([id, qty]) => ({ id, qty })
+            );
+
+            const productRefs = normalizedItems.map(
+                (item) =>
+                    db.collection("products").doc(item.id)
+            );
+
+            const quoteRef = db
+                .collection("shippingQuotes")
+                .doc(quoteId);
+
+            const couponCode = String(
+                cupom?.codigo || ""
+            ).trim().toUpperCase();
+
+            const couponRef = couponCode
+                ? db.collection("coupons").doc(couponCode)
+                : null;
+
+            const reservationExpiresAt = Timestamp.fromMillis(
+                Date.now() + reservationDurationMs
+            );
+
+            // ============================================================
+            // TRANSAÇÃO: VALIDAR E RESERVAR
+            // Nenhuma chamada externa deve acontecer aqui.
+            // ============================================================
+
+            const orderData = await db.runTransaction(
+                async (transaction) => {
+                    const productDocs = await transaction.getAll(
+                        ...productRefs
+                    );
+
+                    const quoteDoc = await transaction.get(
+                        quoteRef
+                    );
+
+                    const couponDoc = couponRef
+                        ? await transaction.get(couponRef)
+                        : null;
+
+                    const itemsForOrder = [];
+                    const stockReservations = [];
+
+                    let subtotalAmount = 0;
+
+                    // ----------------------------------------------------
+                    // PRODUTOS E ESTOQUE DISPONÍVEL
+                    // ----------------------------------------------------
+
+                    for (let i = 0; i < productDocs.length; i++) {
+                        const productDoc = productDocs[i];
+                        const cartItem = normalizedItems[i];
+
+                        if (!productDoc.exists) {
+                            throw new HttpsError(
+                                "not-found",
+                                "Produto não encontrado."
+                            );
+                        }
+
+                        const product = productDoc.data();
+
+                        const price = getEffectiveProductPrice(product);
+
+                        const stock = Number(product.stock || 0);
+                        const reservedStock = Number(
+                            product.reservedStock || 0
+                        );
+
+                        const availableStock =
+                            stock - reservedStock;
 
                         if (
-                            normalizedItems.some(
-                                (item) =>
-                                    !item.id ||
-                                    !Number.isInteger(item.qty) ||
-                                    item.qty <= 0
-                            )
+                            !Number.isFinite(price) ||
+                            price < 0
                         ) {
-                            throw new HttpsError(
-                                "invalid-argument",
-                                "Itens do carrinho inválidos."
-                            );
-                        }
-
-                        const productRefs =
-                            normalizedItems.map(
-                                (item) =>
-                                    db
-                                        .collection("products")
-                                        .doc(item.id)
-                            );
-
-                        const productDocs =
-                            await transaction.getAll(
-                                ...productRefs
-                            );
-
-                        const itemsForOrder = [];
-                        const stockUpdates = [];
-
-                        let subtotalAmount = 0;
-
-                        for (
-                            let i = 0;
-                            i < productDocs.length;
-                            i++
-                        ) {
-                            const productDoc =
-                                productDocs[i];
-
-                            const cartItem =
-                                normalizedItems[i];
-
-                            if (!productDoc.exists) {
-                                throw new HttpsError(
-                                    "not-found",
-                                    "Produto não encontrado."
-                                );
-                            }
-
-                            const product =
-                                productDoc.data();
-
-                            const price =
-                                getEffectiveProductPrice(product);
-
-                            const stock =
-                                Number(
-                                    product.stock || 0
-                                );
-
-                            if (
-                                !Number.isFinite(price) ||
-                                price < 0
-                            ) {
-                                throw new HttpsError(
-                                    "failed-precondition",
-                                    "Produto com preço inválido."
-                                );
-                            }
-
-                            if (
-                                stock <
-                                cartItem.qty
-                            ) {
-                                throw new HttpsError(
-                                    "failed-precondition",
-                                    `Estoque insuficiente para ${String(
-                                        product.name ||
-                                        "o produto"
-                                    )}.`
-                                );
-                            }
-
-                            subtotalAmount +=
-                                price *
-                                cartItem.qty;
-
-                            itemsForOrder.push({
-                                id:
-                                    productDoc.id,
-
-                                name:
-                                    String(
-                                        product.name ||
-                                        "Produto"
-                                    ).slice(0, 200),
-
-                                price,
-
-                                qty:
-                                    cartItem.qty,
-                            });
-
-                            stockUpdates.push({
-                                ref:
-                                    productDoc.ref,
-
-                                newStock:
-                                    stock -
-                                    cartItem.qty,
-                            });
-                        }
-
-                        subtotalAmount =
-                            Number(
-                                subtotalAmount.toFixed(
-                                    2
-                                )
-                            );
-
-                        // ====================================================
-                        // VALIDA COTAÇÃO DE FRETE
-                        // ====================================================
-
-                        const quoteRef =
-                            db
-                                .collection(
-                                    "shippingQuotes"
-                                )
-                                .doc(quoteId);
-
-                        const quoteDoc =
-                            await transaction.get(
-                                quoteRef
-                            );
-
-                        if (!quoteDoc.exists) {
                             throw new HttpsError(
                                 "failed-precondition",
-                                "Cotação de frete expirada. Calcule novamente."
+                                "Produto com preço inválido."
                             );
                         }
-
-                        const quote =
-                            quoteDoc.data();
-
-                        const expiresAt =
-                            quote.expiresAt
-                                ?.toMillis?.() ||
-                            0;
 
                         if (
-                            quote.userId !==
-                            userId ||
-                            expiresAt <
-                            Date.now()
+                            !Number.isFinite(stock) ||
+                            !Number.isFinite(reservedStock) ||
+                            availableStock < cartItem.qty
                         ) {
                             throw new HttpsError(
                                 "failed-precondition",
-                                "Cotação de frete inválida ou expirada."
+                                `Estoque insuficiente para ${String(
+                                    product.name || "o produto"
+                                )}.`
                             );
                         }
 
-                        // ====================================================
-                        // GARANTE QUE O CARRINHO NÃO MUDOU
-                        // ====================================================
+                        subtotalAmount += price * cartItem.qty;
 
-                        const quoteItems =
-                            Array.isArray(
-                                quote.items
-                            )
-                                ? quote.items.map(
-                                    (item) => ({
-                                        id: String(
-                                            item.id ||
-                                            ""
-                                        ),
-                                        qty: Number(
-                                            item.qty ||
-                                            0
-                                        ),
-                                    })
-                                )
-                                : [];
+                        itemsForOrder.push({
+                            id: productDoc.id,
+                            name: String(
+                                product.name || "Produto"
+                            ).slice(0, 200),
+                            price,
+                            qty: cartItem.qty,
+                        });
 
-                        const currentItems =
-                            normalizedItems;
+                        stockReservations.push({
+                            ref: productDoc.ref,
+                            qty: cartItem.qty,
+                        });
+                    }
 
-                        const sameCart =
-                            quoteItems.length ===
-                            currentItems.length &&
-                            quoteItems.every(
-                                (quoteItem, index) =>
-                                    quoteItem.id ===
-                                    currentItems[
-                                        index
-                                    ].id &&
-                                    quoteItem.qty ===
-                                    currentItems[
-                                        index
-                                    ].qty
-                            );
+                    subtotalAmount = Number(
+                        subtotalAmount.toFixed(2)
+                    );
 
-                        if (!sameCart) {
-                            throw new HttpsError(
-                                "failed-precondition",
-                                "O carrinho foi alterado. Calcule o frete novamente."
-                            );
-                        }
+                    // ----------------------------------------------------
+                    // COTAÇÃO DE FRETE
+                    // ----------------------------------------------------
 
-                        // ====================================================
-                        // LOCALIZA A OPÇÃO DE FRETE ESCOLHIDA
-                        // ====================================================
+                    if (!quoteDoc.exists) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "Cotação de frete expirada. Calcule novamente."
+                        );
+                    }
 
-                        const selectedOption =
-                            Array.isArray(
-                                quote.options
-                            )
-                                ? quote.options.find(
-                                    (option) =>
-                                        String(
-                                            option?.name ||
-                                            ""
-                                        ) ===
-                                        selectedShippingMethod
-                                )
-                                : null;
+                    const quote = quoteDoc.data();
 
-                        if (!selectedOption) {
-                            throw new HttpsError(
-                                "failed-precondition",
-                                "Opção de frete inválida."
+                    const quoteExpiresAt =
+                        quote.expiresAt?.toMillis?.() || 0;
+
+                    if (
+                        quote.userId !== userId ||
+                        quoteExpiresAt < Date.now()
+                    ) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "Cotação de frete inválida ou expirada."
+                        );
+                    }
+
+                    // ----------------------------------------------------
+                    // CONFERE SE O CARRINHO DA COTAÇÃO É O MESMO
+                    // ----------------------------------------------------
+
+                    const aggregateCart = (cartItems) => {
+                        const map = new Map();
+
+                        for (const item of cartItems) {
+                            const id = String(item?.id || "");
+                            const qty = Number(item?.qty || 0);
+
+                            map.set(
+                                id,
+                                (map.get(id) || 0) + qty
                             );
                         }
 
-                        const freteCusto =
-                            Number(
-                                selectedOption.price ||
-                                0
-                            );
+                        return Array.from(
+                            map,
+                            ([id, qty]) => ({ id, qty })
+                        ).sort((a, b) =>
+                            a.id.localeCompare(b.id)
+                        );
+                    };
+
+                    const quoteItems = Array.isArray(quote.items)
+                        ? aggregateCart(quote.items)
+                        : [];
+
+                    const currentItems = aggregateCart(
+                        normalizedItems
+                    );
+
+                    const sameCart =
+                        quoteItems.length === currentItems.length &&
+                        quoteItems.every(
+                            (item, index) =>
+                                item.id === currentItems[index].id &&
+                                item.qty === currentItems[index].qty
+                        );
+
+                    if (!sameCart) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "O carrinho foi alterado. Calcule o frete novamente."
+                        );
+                    }
+
+                    // ----------------------------------------------------
+                    // OPÇÃO DE FRETE
+                    // ----------------------------------------------------
+
+                    const selectedOption = Array.isArray(
+                        quote.options
+                    )
+                        ? quote.options.find(
+                            (option) =>
+                                String(option?.name || "") ===
+                                selectedShippingMethod
+                        )
+                        : null;
+
+                    if (!selectedOption) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "Opção de frete inválida."
+                        );
+                    }
+
+                    const freteCusto = Number(
+                        selectedOption.price || 0
+                    );
+
+                    if (
+                        !Number.isFinite(freteCusto) ||
+                        freteCusto < 0
+                    ) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "Valor de frete inválido."
+                        );
+                    }
+
+                    // ----------------------------------------------------
+                    // CUPOM: CONSIDERA USOS JÁ RESERVADOS
+                    // ----------------------------------------------------
+
+                    let valorDesconto = 0;
+                    let cupomValidoParaUso = false;
+
+                    if (couponCode && couponDoc?.exists) {
+                        const couponData = couponDoc.data();
+
+                        const ativo = couponData.ativo !== false;
+                        const usado = Number(couponData.usado || 0);
+                        const reservado = Number(
+                            couponData.reservado || 0
+                        );
+                        const limiteUso = Number(
+                            couponData.limiteUso || 0
+                        );
+                        const valorMinimo = Number(
+                            couponData.valorMinimo || 0
+                        );
 
                         if (
-                            !Number.isFinite(
-                                freteCusto
-                            ) ||
-                            freteCusto < 0
+                            ativo &&
+                            usado + reservado < limiteUso &&
+                            subtotalAmount >= valorMinimo
                         ) {
-                            throw new HttpsError(
-                                "failed-precondition",
-                                "Valor de frete inválido."
+                            const valorCupom = Number(
+                                couponData.valor || 0
                             );
-                        }
 
-                        // ====================================================
-                        // VALIDA E CALCULA CUPOM
-                        // ====================================================
-
-                        const couponCode =
-                            String(
-                                cupom?.codigo ||
-                                ""
-                            )
-                                .trim()
-                                .toUpperCase();
-
-                        let valorDesconto = 0;
-                        let cupomValidoParaUso =
-                            false;
-                        let cupomRef = null;
-                        let cupomData = null;
-
-                        if (couponCode) {
-                            cupomRef =
-                                db
-                                    .collection(
-                                        "coupons"
-                                    )
-                                    .doc(
-                                        couponCode
-                                    );
-
-                            const couponDoc =
-                                await transaction.get(
-                                    cupomRef
-                                );
-
-                            if (
-                                couponDoc.exists
+                            if (couponData.tipo === "fixo") {
+                                valorDesconto = valorCupom;
+                            } else if (
+                                couponData.tipo === "percentual"
                             ) {
-                                cupomData =
-                                    couponDoc.data();
-
-                                const ativo =
-                                    cupomData.ativo !==
-                                    false;
-
-                                const usado =
-                                    Number(
-                                        cupomData.usado ||
-                                        0
-                                    );
-
-                                const limiteUso =
-                                    Number(
-                                        cupomData.limiteUso ||
-                                        0
-                                    );
-
-                                const valorMinimo =
-                                    Number(
-                                        cupomData.valorMinimo ||
-                                        0
-                                    );
-
-                                if (
-                                    ativo &&
-                                    usado <
-                                    limiteUso &&
-                                    subtotalAmount >=
-                                    valorMinimo
-                                ) {
-                                    const valorCupom =
-                                        Number(
-                                            cupomData.valor ||
-                                            0
-                                        );
-
-                                    if (
-                                        cupomData.tipo ===
-                                        "fixo"
-                                    ) {
-                                        valorDesconto =
-                                            valorCupom;
-                                    } else if (
-                                        cupomData.tipo ===
-                                        "percentual"
-                                    ) {
-                                        valorDesconto =
-                                            subtotalAmount *
-                                            (valorCupom /
-                                                100);
-                                    }
-
-                                    valorDesconto =
-                                        Math.min(
-                                            Math.max(
-                                                0,
-                                                valorDesconto
-                                            ),
-                                            subtotalAmount
-                                        );
-
-                                    valorDesconto =
-                                        Number(
-                                            valorDesconto.toFixed(
-                                                2
-                                            )
-                                        );
-
-                                    cupomValidoParaUso =
-                                        true;
-                                }
+                                valorDesconto =
+                                    subtotalAmount *
+                                    (valorCupom / 100);
                             }
-                        }
 
-                        // ====================================================
-                        // TOTAL FINAL
-                        // ====================================================
-
-                        const valorTotalFinal =
-                            Number(
-                                Math.max(
-                                    0,
-                                    subtotalAmount -
-                                    valorDesconto +
-                                    freteCusto
+                            valorDesconto = Number(
+                                Math.min(
+                                    Math.max(0, valorDesconto),
+                                    subtotalAmount
                                 ).toFixed(2)
                             );
 
-                        if (
-                            valorTotalFinal <= 0
-                        ) {
-                            throw new HttpsError(
-                                "failed-precondition",
-                                "Valor do pedido inválido."
-                            );
+                            cupomValidoParaUso = true;
                         }
+                    }
 
-                        // ====================================================
-                        // MERCADO PAGO
-                        // ====================================================
+                    // ----------------------------------------------------
+                    // TOTAL
+                    // ----------------------------------------------------
 
-                        const client =
-                            new MercadoPagoConfig({
-                                accessToken:
-                                    MERCADOPAGO_ACCESS_TOKEN.value(),
-                            });
+                    const valorTotalFinal = Number(
+                        Math.max(
+                            0,
+                            subtotalAmount -
+                            valorDesconto +
+                            freteCusto
+                        ).toFixed(2)
+                    );
 
-                        const mpPayment =
-                            new Payment(client);
-
-                        const paymentBody = {
-                            transaction_amount:
-                                valorTotalFinal,
-
-                            description:
-                                "Compra na Olomi",
-
-                            installments:
-                                Number(
-                                    payment?.installments ||
-                                    1
-                                ),
-
-                            payment_method_id:
-                                payment?.payment_method_id,
-
-                            payer: {
-                                email:
-                                    payment?.payer
-                                        ?.email ||
-                                    customer?.email,
-                            },
-
-                            external_reference:
-                                orderRef.id,
-                        };
-
-                        if (
-                            payment?.token
-                        ) {
-                            paymentBody.token =
-                                payment.token;
-                        }
-
-                        if (
-                            payment?.payer
-                                ?.identification
-                                ?.number
-                        ) {
-                            paymentBody.payer.identification =
-                                payment.payer.identification;
-                        }
-
-                        if (
-                            payment?.issuer_id
-                        ) {
-                            paymentBody.issuer_id =
-                                payment.issuer_id;
-                        }
-
-                        let mpResponse;
-
-                        try {
-                            mpResponse =
-                                await mpPayment.create(
-                                    {
-                                        body:
-                                            paymentBody,
-
-                                        requestOptions:
-                                        {
-                                            idempotencyKey:
-                                                orderRef.id,
-                                        },
-                                    }
-                                );
-                        } catch (
-                        mpError
-                        ) {
-                            logger.error(
-                                "Erro ao processar pagamento Mercado Pago",
-                                {
-                                    orderId:
-                                        orderRef.id,
-
-                                    status:
-                                        mpError?.status,
-
-                                    message:
-                                        mpError?.message,
-                                }
-                            );
-
-                            throw new HttpsError(
-                                "aborted",
-                                "Não foi possível processar o pagamento. Verifique os dados e tente novamente."
-                            );
-                        }
-
-                        // ====================================================
-                        // ATUALIZA ESTOQUE
-                        // ====================================================
-
-                        stockUpdates.forEach(
-                            (update) => {
-                                transaction.update(
-                                    update.ref,
-                                    {
-                                        stock:
-                                            update.newStock,
-                                    }
-                                );
-                            }
+                    if (valorTotalFinal <= 0) {
+                        throw new HttpsError(
+                            "failed-precondition",
+                            "Valor do pedido inválido."
                         );
+                    }
 
-                        // ====================================================
-                        // ATUALIZA USO DO CUPOM
-                        // ====================================================
+                    // ----------------------------------------------------
+                    // RESERVA ESTOQUE
+                    // ----------------------------------------------------
 
-                        if (
-                            cupomValidoParaUso &&
-                            cupomRef &&
-                            cupomData
-                        ) {
-                            transaction.update(
-                                cupomRef,
-                                {
-                                    usado:
-                                        Number(
-                                            cupomData.usado ||
-                                            0
-                                        ) + 1,
-                                }
-                            );
-                        }
-
-                        // ====================================================
-                        // SALVA PEDIDO
-                        // ====================================================
-
-                        transaction.set(
-                            orderRef,
+                    for (const reservation of stockReservations) {
+                        transaction.update(
+                            reservation.ref,
                             {
-                                userId,
-
-                                items:
-                                    itemsForOrder,
-
-                                subtotal:
-                                    subtotalAmount,
-
-                                desconto:
-                                    valorDesconto,
-
-                                cupomUsado:
-                                    cupomValidoParaUso
-                                        ? couponCode
-                                        : null,
-
-                                shipping: {
-                                    method:
-                                        selectedOption.name,
-
-                                    cost:
-                                        freteCusto,
-                                },
-
-                                total:
-                                    valorTotalFinal,
-
-                                customer:
-                                    customer || {},
-
-                                status:
-                                    mpResponse.status ===
-                                        "approved"
-                                        ? "paid"
-                                        : "pending",
-
-                                paymentId:
-                                    mpResponse.id,
-
-                                createdAt:
-                                    Timestamp.now(),
+                                reservedStock: FieldValue.increment(
+                                    reservation.qty
+                                ),
                             }
                         );
+                    }
 
-                        return {
-                            status: "success",
+                    // ----------------------------------------------------
+                    // RESERVA CUPOM
+                    // ----------------------------------------------------
 
-                            orderId:
-                                orderRef.id,
+                    if (cupomValidoParaUso && couponRef) {
+                        transaction.update(
+                            couponRef,
+                            {
+                                reservado: FieldValue.increment(1),
+                            }
+                        );
+                    }
 
-                            paymentResponse:
-                                mpResponse,
-                        };
+                    // ----------------------------------------------------
+                    // CRIA PEDIDO PENDENTE
+                    // ----------------------------------------------------
+
+                    const newOrderData = {
+                        userId,
+                        items: itemsForOrder,
+                        subtotal: subtotalAmount,
+                        desconto: valorDesconto,
+
+                        cupomUsado: cupomValidoParaUso
+                            ? couponCode
+                            : null,
+
+                        shipping: {
+                            method: selectedOption.name,
+                            cost: freteCusto,
+                        },
+
+                        total: valorTotalFinal,
+                        customer: customer || {},
+
+                        status: "pending",
+
+                        paymentStatus: "creating",
+                        paymentId: null,
+
+                        reservation: {
+                            status: "active",
+                            expiresAt: reservationExpiresAt,
+                            createdAt: Timestamp.now(),
+                        },
+
+                        createdAt: Timestamp.now(),
+                    };
+
+                    transaction.set(orderRef, newOrderData);
+
+                    return {
+                        items: itemsForOrder,
+                        total: valorTotalFinal,
+                        expiresAt: reservationExpiresAt,
+                    };
+                }
+            );
+
+            // ============================================================
+            // MERCADO PAGO: FORA DA TRANSAÇÃO DO FIRESTORE
+            // ============================================================
+
+            const client = new MercadoPagoConfig({
+                accessToken: MERCADOPAGO_ACCESS_TOKEN.value(),
+            });
+
+            const mpPayment = new Payment(client);
+
+            const paymentBody = {
+                transaction_amount: orderData.total,
+
+                description: "Compra na Olomi",
+
+                installments: Number(
+                    payment?.installments || 1
+                ),
+
+                payment_method_id: paymentMethodId,
+
+                payer: {
+                    email:
+                        payment?.payer?.email ||
+                        customer?.email,
+                },
+
+                external_reference: orderRef.id,
+            };
+
+            if (payment?.token) {
+                paymentBody.token = payment.token;
+            }
+
+            if (payment?.payer?.identification?.number) {
+                paymentBody.payer.identification =
+                    payment.payer.identification;
+            }
+
+            if (payment?.issuer_id) {
+                paymentBody.issuer_id = payment.issuer_id;
+            }
+
+            // PIX: validade alinhada à reserva de estoque.
+            if (paymentMethodId === "pix") {
+                paymentBody.date_of_expiration =
+                    orderData.expiresAt.toDate().toISOString();
+            }
+
+            let mpResponse;
+
+            try {
+                mpResponse = await mpPayment.create({
+                    body: paymentBody,
+
+                    requestOptions: {
+                        idempotencyKey: orderRef.id,
+                    },
+                });
+            } catch (mpError) {
+                logger.error(
+                    "Erro ao criar pagamento no Mercado Pago",
+                    {
+                        orderId: orderRef.id,
+                        status: mpError?.status,
+                        message: mpError?.message,
                     }
                 );
 
-            return result;
+                // Não liberar a reserva aqui:
+                // a solicitação pode ter sido processada pelo Mercado Pago
+                // mesmo que a resposta não tenha chegado ao servidor.
+                await orderRef.update({
+                    paymentStatus: "creation_unknown",
+                    paymentErrorAt: Timestamp.now(),
+                });
+
+                throw new HttpsError(
+                    "aborted",
+                    "Não foi possível confirmar a resposta do pagamento. Sua reserva foi mantida temporariamente. Consulte Meus Pedidos antes de tentar novamente."
+                );
+            }
+
+            // ============================================================
+            // REGISTRA A RESPOSTA DO MERCADO PAGO
+            // O status do pedido continua pending até a confirmação segura.
+            // ============================================================
+
+            await orderRef.update({
+                paymentId: mpResponse.id || null,
+                paymentStatus: String(
+                    mpResponse.status || "pending"
+                ),
+                paymentDetail: String(
+                    mpResponse.status_detail || ""
+                ),
+                paymentUpdatedAt: Timestamp.now(),
+            });
+
+            return {
+                status: "success",
+                orderId: orderRef.id,
+                paymentStatus: mpResponse.status || "pending",
+                paymentResponse: mpResponse,
+            };
 
         } catch (error) {
             logger.error(
                 "Erro capturado no backend",
                 {
-                    code:
-                        error?.code,
-
-                    message:
-                        error?.message,
+                    code: error?.code,
+                    message: error?.message,
                 }
             );
 
-            if (
-                error instanceof HttpsError
-            ) {
+            if (error instanceof HttpsError) {
                 throw error;
             }
 
