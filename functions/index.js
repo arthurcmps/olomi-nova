@@ -1843,82 +1843,359 @@ exports.calcularfrete = onCall(
     }
 );
 
+
 // ============================================================
 // WEBHOOK MERCADO PAGO
 // ============================================================
 
-/*exports.webhookpagamento = onRequest(
+exports.webhookpagamento = onRequest(
     {
         region: "southamerica-east1",
         secrets: [
-            MERCADOPAGO_WEBHOOK_ACCESS_TOKEN,
+            MERCADOPAGO_ACCESS_TOKEN,
+            MERCADOPAGO_WEBHOOK_SECRET,
         ],
     },
     async (req, res) => {
         if (req.method !== "POST") {
-            return res
-                .status(405)
-                .send("Método não permitido");
+            return res.status(405).send("Método não permitido");
         }
 
         try {
-            const {
-                type,
-                data,
-                action,
-            } = req.body;
+            const notificationType =
+                String(
+                    req.body?.type ||
+                    req.query?.type ||
+                    ""
+                );
 
-            const isPayment =
-                type === "payment" ||
-                action?.startsWith("payment");
+            // Ignora notificações que não sejam de pagamento.
+            if (notificationType !== "payment") {
+                return res.status(200).send("Evento ignorado");
+            }
 
-            const paymentId = data?.id;
+            // --------------------------------------------------------
+            // VALIDAÇÃO DA ASSINATURA
+            // --------------------------------------------------------
 
-            if (isPayment && paymentId) {
-                const client =
-                    new MercadoPagoConfig({
-                        accessToken:
-                            MERCADOPAGO_WEBHOOK_ACCESS_TOKEN.value(),
-                    });
+            const signatureHeader =
+                req.get("x-signature") || "";
 
-                const payment =
-                    new Payment(client);
+            const requestId =
+                req.get("x-request-id") || "";
 
-                const paymentInfo =
-                    await payment.get({
-                        id: paymentId,
-                    });
+            const dataId = String(
+                req.query?.["data.id"] ||
+                req.body?.data?.id ||
+                ""
+            ).trim().toLowerCase();
 
-                if (
-                    paymentInfo.status === "approved"
-                ) {
-                    const orderId =
-                        paymentInfo.external_reference;
+            const signatureParts = {};
 
-                    if (orderId) {
-                        const db =
-                            getFirestore();
+            for (const part of signatureHeader.split(",")) {
+                const [key, ...valueParts] = part.split("=");
 
-                        await db
-                            .collection("orders")
-                            .doc(orderId)
-                            .update({
-                                status: "paid",
-                                paymentId:
-                                    paymentInfo.id,
-                                paidAt:
-                                    Timestamp.now(),
-                            });
-                    }
+                if (key && valueParts.length) {
+                    signatureParts[key.trim()] =
+                        valueParts.join("=").trim();
                 }
             }
 
-            res.status(200).send("OK");
+            const timestamp = signatureParts.ts;
+            const receivedSignature = signatureParts.v1;
+
+            if (
+                !dataId ||
+                !requestId ||
+                !timestamp ||
+                !receivedSignature ||
+                !/^[a-f0-9]{64}$/i.test(receivedSignature)
+            ) {
+                logger.warn(
+                    "Webhook recebido com assinatura incompleta."
+                );
+
+                return res.status(401).send("Assinatura inválida");
+            }
+
+            const manifest =
+                `id:${dataId};request-id:${requestId};ts:${timestamp};`;
+
+            const expectedSignature = crypto
+                .createHmac(
+                    "sha256",
+                    MERCADOPAGO_WEBHOOK_SECRET.value()
+                )
+                .update(manifest)
+                .digest("hex");
+
+            const expectedBuffer = Buffer.from(
+                expectedSignature,
+                "hex"
+            );
+
+            const receivedBuffer = Buffer.from(
+                receivedSignature,
+                "hex"
+            );
+
+            if (
+                expectedBuffer.length !== receivedBuffer.length ||
+                !crypto.timingSafeEqual(
+                    expectedBuffer,
+                    receivedBuffer
+                )
+            ) {
+                logger.warn(
+                    "Assinatura do webhook não corresponde."
+                );
+
+                return res.status(401).send("Assinatura inválida");
+            }
+
+            // --------------------------------------------------------
+            // CONSULTA O PAGAMENTO DIRETAMENTE NO MERCADO PAGO
+            // --------------------------------------------------------
+
+            const client = new MercadoPagoConfig({
+                accessToken: MERCADOPAGO_ACCESS_TOKEN.value(),
+            });
+
+            const mpPayment = new Payment(client);
+
+            const paymentInfo = await mpPayment.get({
+                id: dataId,
+            });
+
+            const orderId = String(
+                paymentInfo.external_reference || ""
+            ).trim();
+
+            if (!orderId) {
+                logger.error(
+                    "Pagamento sem external_reference.",
+                    { paymentId: paymentInfo.id }
+                );
+
+                return res.status(200).send(
+                    "Pagamento sem pedido associado"
+                );
+            }
+
+            const db = getFirestore();
+
+            const orderRef = db
+                .collection("orders")
+                .doc(orderId);
+
+            const orderDoc = await orderRef.get();
+
+            if (!orderDoc.exists) {
+                logger.error(
+                    "Pedido associado ao pagamento não encontrado.",
+                    { orderId, paymentId: paymentInfo.id }
+                );
+
+                return res.status(500).send(
+                    "Pedido não encontrado"
+                );
+            }
+
+            const order = orderDoc.data();
+
+            // --------------------------------------------------------
+            // CONFERE IDENTIDADE E VALOR DO PAGAMENTO
+            // --------------------------------------------------------
+
+            const paymentAmount = Number(
+                paymentInfo.transaction_amount
+            );
+
+            const orderAmount = Number(order.total);
+
+            const paymentCurrency = String(
+                paymentInfo.currency_id || ""
+            ).toUpperCase();
+
+            if (
+                !Number.isFinite(paymentAmount) ||
+                !Number.isFinite(orderAmount) ||
+                Math.abs(paymentAmount - orderAmount) > 0.01 ||
+                paymentCurrency !== "BRL"
+            ) {
+                await orderRef.update({
+                    paymentReviewReason:
+                        "payment_amount_or_currency_mismatch",
+
+                    paymentReviewAt: Timestamp.now(),
+
+                    receivedPaymentId: String(paymentInfo.id),
+                });
+
+                logger.error(
+                    "Divergência de valor ou moeda no pagamento.",
+                    {
+                        orderId,
+                        paymentAmount,
+                        orderAmount,
+                        paymentCurrency,
+                    }
+                );
+
+                return res.status(200).send(
+                    "Pagamento encaminhado para revisão"
+                );
+            }
+
+            // Impede que outro pagamento seja associado ao mesmo pedido.
+            if (
+                order.paymentId &&
+                String(order.paymentId) !==
+                String(paymentInfo.id)
+            ) {
+                await orderRef.update({
+                    paymentReviewReason:
+                        "different_payment_id",
+
+                    paymentReviewAt: Timestamp.now(),
+
+                    receivedPaymentId: String(paymentInfo.id),
+                });
+
+                logger.error(
+                    "Pedido recebeu um pagamento com ID diferente.",
+                    {
+                        orderId,
+                        existingPaymentId: order.paymentId,
+                        receivedPaymentId: paymentInfo.id,
+                    }
+                );
+
+                return res.status(200).send(
+                    "Pagamento encaminhado para revisão"
+                );
+            }
+
+            // --------------------------------------------------------
+            // PROCESSA O STATUS REAL DO PAGAMENTO
+            // --------------------------------------------------------
+
+            const paymentStatus = String(
+                paymentInfo.status || ""
+            ).toLowerCase();
+
+            if (paymentStatus === "approved") {
+                const result = await settleApprovedOrder(
+                    orderId,
+                    paymentInfo
+                );
+
+                logger.info(
+                    "Resultado da confirmação do pagamento.",
+                    {
+                        orderId,
+                        paymentId: paymentInfo.id,
+                        result,
+                    }
+                );
+
+                return res.status(200).send("Pagamento processado");
+            }
+
+            if (
+                paymentStatus === "rejected" ||
+                paymentStatus === "cancelled"
+            ) {
+                const result = await releaseOrderReservation(
+                    orderId,
+                    `payment_${paymentStatus}`,
+                    paymentStatus
+                );
+
+                logger.info(
+                    "Resultado da liberação da reserva.",
+                    {
+                        orderId,
+                        paymentId: paymentInfo.id,
+                        result,
+                    }
+                );
+
+                return res.status(200).send("Reserva processada");
+            }
+
+            // Estornos e chargebacks exigem análise.
+            // Não devolvemos estoque automaticamente.
+            if (
+                paymentStatus === "refunded" ||
+                paymentStatus === "charged_back"
+            ) {
+                await orderRef.update({
+                    paymentStatus,
+                    paymentId: String(paymentInfo.id),
+                    paymentReviewReason: paymentStatus,
+                    paymentReviewAt: Timestamp.now(),
+                });
+
+                return res.status(200).send(
+                    "Pagamento encaminhado para revisão"
+                );
+            }
+
+            // --------------------------------------------------------
+            // PAGAMENTOS PENDENTES OU EM PROCESSAMENTO
+            // --------------------------------------------------------
+
+            await db.runTransaction(async (transaction) => {
+                const currentDoc =
+                    await transaction.get(orderRef);
+
+                if (!currentDoc.exists) {
+                    return;
+                }
+
+                const currentOrder = currentDoc.data();
+
+                // Não sobrescreve pedidos já liquidados ou revisados.
+                if (
+                    currentOrder.status !== "pending" ||
+                    currentOrder.reservation?.status !== "active"
+                ) {
+                    return;
+                }
+
+                transaction.update(orderRef, {
+                    paymentId: String(paymentInfo.id),
+                    paymentStatus,
+                    paymentDetail: String(
+                        paymentInfo.status_detail || ""
+                    ),
+                    paymentUpdatedAt: Timestamp.now(),
+                });
+            });
+
+            return res.status(200).send(
+                "Status do pagamento atualizado"
+            );
+
         } catch (error) {
-            res.status(500).send("Erro interno");
+            logger.error(
+                "Erro ao processar webhook do Mercado Pago.",
+                {
+                    message: error?.message,
+                    status: error?.status,
+                    code: error?.code,
+                }
+            );
+
+            // Erros transitórios devem permitir nova tentativa.
+            return res.status(500).send(
+                "Erro ao processar notificação"
+            );
         }
     }
-);*/
+);
+
 
 // ============================================================
 // VALIDAÇÃO DE CUPOM
