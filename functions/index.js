@@ -2844,6 +2844,7 @@ async function reconcileExpiredOrder(orderId, orderData) {
 // AGENDAMENTO DA RECONCILIAÇÃO
 // ============================================================
 
+
 exports.reconciliarPagamentos = onSchedule(
     {
         schedule: "every 5 minutes",
@@ -2859,10 +2860,7 @@ exports.reconciliarPagamentos = onSchedule(
         const db = getFirestore();
         const now = Timestamp.now();
 
-        const pageSize = 8;
         const maxOrdersPerExecution = 8;
-
-        let lastDocument = null;
         let processedCount = 0;
         let errorCount = 0;
 
@@ -2873,7 +2871,7 @@ exports.reconciliarPagamentos = onSchedule(
         while (
             processedCount < maxOrdersPerExecution
         ) {
-            let query = db
+            const snapshot = await db
                 .collection("orders")
                 .where(
                     "reservation.status",
@@ -2881,21 +2879,18 @@ exports.reconciliarPagamentos = onSchedule(
                     "active"
                 )
                 .where(
-                    "reservation.expiresAt",
+                    "reconciliation.nextAttemptAt",
                     "<=",
                     now
                 )
                 .orderBy(
-                    "reservation.expiresAt",
+                    "reconciliation.nextAttemptAt",
                     "asc"
                 )
-                .limit(pageSize);
-
-            if (lastDocument) {
-                query = query.startAfter(lastDocument);
-            }
-
-            const snapshot = await query.get();
+                .limit(
+                    maxOrdersPerExecution - processedCount
+                )
+                .get();
 
             if (snapshot.empty) {
                 break;
@@ -2924,16 +2919,6 @@ exports.reconciliarPagamentos = onSchedule(
 
                 processedCount += 1;
             }
-
-            lastDocument =
-                snapshot.docs[snapshot.docs.length - 1];
-
-            if (
-                snapshot.size < pageSize ||
-                processedCount >= maxOrdersPerExecution
-            ) {
-                break;
-            }
         }
 
         logger.info(
@@ -2945,6 +2930,7 @@ exports.reconciliarPagamentos = onSchedule(
         );
     }
 );
+
 
 
 
