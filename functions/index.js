@@ -110,7 +110,8 @@ function aggregateOrderItems(items) {
 async function releaseOrderReservation(
     orderId,
     reason = "payment_not_completed",
-    paymentStatus = null
+    paymentStatus = null,
+    orderStatus = null
 ) {
     const db = getFirestore();
     const orderRef = db.collection("orders").doc(orderId);
@@ -227,6 +228,10 @@ async function releaseOrderReservation(
             "reservation.releasedAt": Timestamp.now(),
             "reservation.releaseReason": reason,
         };
+
+        if (orderStatus) {
+            orderUpdate.status = orderStatus;
+        }
 
         if (paymentStatus) {
             orderUpdate.paymentStatus = paymentStatus;
@@ -2109,7 +2114,8 @@ exports.webhookpagamento = onRequest(
                 const result = await releaseOrderReservation(
                     orderId,
                     `payment_${paymentStatus}`,
-                    paymentStatus
+                    paymentStatus,
+                    "cancelled"
                 );
 
                 logger.info(
@@ -2195,6 +2201,685 @@ exports.webhookpagamento = onRequest(
         }
     }
 );
+
+
+// ============================================================
+// RECONCILIAÇÃO AUTOMÁTICA DE PAGAMENTOS E RESERVAS
+// Executada a cada 5 minutos
+// ============================================================
+
+async function getPaymentForReconciliation(order) {
+    const token = MERCADOPAGO_ACCESS_TOKEN.value();
+
+    const headers = {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+    };
+
+    const paymentId = String(order.paymentId || "").trim();
+
+    // Se já temos o ID, consulta diretamente.
+    if (paymentId) {
+        const response = await axios.get(
+            `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+            {
+                headers,
+                timeout: 15000,
+            }
+        );
+
+        return {
+            payment: response.data,
+            multiple: false,
+        };
+    }
+
+    // Sem ID: procura pelo ID do pedido usado como external_reference.
+    const orderId = String(order.id || "").trim();
+
+    if (!orderId) {
+        throw new Error("ORDER_ID_NOT_AVAILABLE");
+    }
+
+    const createdAt =
+        order.reservation?.createdAt ||
+        order.createdAt;
+
+    const beginDate = createdAt?.toDate
+        ? new Date(
+            createdAt.toDate().getTime() - 5 * 60 * 1000
+        ).toISOString()
+        : new Date(
+            Date.now() - 24 * 60 * 60 * 1000
+        ).toISOString();
+
+    const response = await axios.get(
+        "https://api.mercadopago.com/v1/payments/search",
+        {
+            headers,
+            timeout: 15000,
+            params: {
+                sort: "date_created",
+                criteria: "desc",
+                external_reference: orderId,
+                range: "date_created",
+                begin_date: beginDate,
+                end_date: new Date().toISOString(),
+                limit: 50,
+                offset: 0,
+            },
+        }
+    );
+
+    const results = Array.isArray(response.data?.results)
+        ? response.data.results
+        : [];
+
+    const matchingPayments = results.filter(
+        (payment) =>
+            String(payment.external_reference || "").trim() === orderId
+    );
+
+    const total = Number(response.data?.paging?.total || 0);
+
+    if (
+        matchingPayments.length > 1 ||
+        total > 1
+    ) {
+        return {
+            payment: null,
+            multiple: true,
+        };
+    }
+
+    return {
+        payment: matchingPayments[0] || null,
+        multiple: false,
+    };
+}
+
+
+// ============================================================
+// ENVIA PEDIDOS COM DIVERGÊNCIAS PARA REVISÃO MANUAL
+// ============================================================
+
+async function markPaymentForManualReview(
+    orderId,
+    reason,
+    paymentInfo = null
+) {
+    const db = getFirestore();
+
+    const orderRef = db
+        .collection("orders")
+        .doc(orderId);
+
+    return db.runTransaction(async (transaction) => {
+        const orderDoc = await transaction.get(orderRef);
+
+        if (!orderDoc.exists) {
+            return false;
+        }
+
+        const order = orderDoc.data();
+
+        if (
+            order.reservation?.status !== "active" ||
+            order.status === "paid"
+        ) {
+            return false;
+        }
+
+        const updates = {
+            status: "payment_review_required",
+            "reservation.status": "review_required",
+            "reservation.reviewReason": reason,
+            "reservation.reviewAt": Timestamp.now(),
+            paymentReviewReason: reason,
+            paymentReviewAt: Timestamp.now(),
+        };
+
+        if (paymentInfo?.id) {
+            updates.receivedPaymentId =
+                String(paymentInfo.id);
+        }
+
+        transaction.update(orderRef, updates);
+
+        return true;
+    });
+}
+
+
+// ============================================================
+// REGISTRA AUSÊNCIA DE PAGAMENTO
+// ============================================================
+
+async function registerPaymentNotFound(orderId) {
+    const db = getFirestore();
+
+    const orderRef = db
+        .collection("orders")
+        .doc(orderId);
+
+    const now = Date.now();
+
+    const minimumIntervalMs = 4 * 60 * 1000;
+    const minimumGraceMs = 30 * 60 * 1000;
+    const requiredMisses = 3;
+
+    return db.runTransaction(async (transaction) => {
+        const orderDoc = await transaction.get(orderRef);
+
+        if (!orderDoc.exists) {
+            return {
+                shouldRelease: false,
+                reason: "order_not_found",
+            };
+        }
+
+        const order = orderDoc.data();
+
+        if (
+            order.reservation?.status !== "active" ||
+            order.status !== "pending"
+        ) {
+            return {
+                shouldRelease: false,
+                reason: "reservation_not_active",
+            };
+        }
+
+        const expiresAt =
+            order.reservation?.expiresAt?.toMillis?.();
+
+        if (
+            !expiresAt ||
+            now < expiresAt
+        ) {
+            return {
+                shouldRelease: false,
+                reason: "reservation_not_expired",
+            };
+        }
+
+        const reconciliation =
+            order.reconciliation || {};
+
+        const lastNotFoundAt =
+            reconciliation.lastNotFoundAt?.toMillis?.() || 0;
+
+        let notFoundCount = Number(
+            reconciliation.notFoundCount || 0
+        );
+
+        // Evita incrementar várias vezes na mesma janela.
+        if (
+            now - lastNotFoundAt >= minimumIntervalMs
+        ) {
+            notFoundCount += 1;
+
+            transaction.update(orderRef, {
+                "reconciliation.notFoundCount":
+                    notFoundCount,
+
+                "reconciliation.lastNotFoundAt":
+                    Timestamp.now(),
+
+                "reconciliation.lastAttemptAt":
+                    Timestamp.now(),
+            });
+        }
+
+        const gracePeriodPassed =
+            now - expiresAt >= minimumGraceMs;
+
+        return {
+            shouldRelease:
+                notFoundCount >= requiredMisses &&
+                gracePeriodPassed,
+
+            notFoundCount,
+            gracePeriodPassed,
+        };
+    });
+}
+
+
+// ============================================================
+// PROCESSA UM PEDIDO EXPIRADO
+// ============================================================
+
+async function reconcileExpiredOrder(orderId, orderData) {
+    const db = getFirestore();
+
+    const orderRef = db
+        .collection("orders")
+        .doc(orderId);
+
+    const order = {
+        ...orderData,
+        id: orderId,
+    };
+
+    const expiresAt =
+        order.reservation?.expiresAt?.toMillis?.();
+
+    if (
+        !expiresAt ||
+        Date.now() < expiresAt
+    ) {
+        return {
+            processed: false,
+            reason: "reservation_not_expired",
+        };
+    }
+
+    // Consulta o estado real no Mercado Pago.
+    const result = await getPaymentForReconciliation(order);
+
+    if (result.multiple) {
+        await markPaymentForManualReview(
+            orderId,
+            "multiple_payments_found"
+        );
+
+        logger.error(
+            "Mais de um pagamento encontrado para o pedido.",
+            { orderId }
+        );
+
+        return {
+            processed: false,
+            reason: "multiple_payments_found",
+        };
+    }
+
+    const paymentInfo = result.payment;
+
+    // Nenhum pagamento localizado.
+    if (!paymentInfo) {
+        const missingResult =
+            await registerPaymentNotFound(orderId);
+
+        if (!missingResult.shouldRelease) {
+            return {
+                processed: false,
+                reason: "payment_not_found_waiting",
+                notFoundCount:
+                    missingResult.notFoundCount || 0,
+            };
+        }
+
+        const releaseResult =
+            await releaseOrderReservation(
+                orderId,
+                "payment_not_found_after_grace_period",
+                "not_found",
+                "cancelled"
+            );
+
+        logger.info(
+            "Reserva liberada após ausência confirmada de pagamento.",
+            {
+                orderId,
+                releaseResult,
+            }
+        );
+
+        return {
+            processed: true,
+            result: releaseResult,
+        };
+    }
+
+    // Confere se o pagamento realmente pertence ao pedido.
+    if (
+        String(paymentInfo.external_reference || "").trim() !==
+        orderId
+    ) {
+        await markPaymentForManualReview(
+            orderId,
+            "payment_external_reference_mismatch",
+            paymentInfo
+        );
+
+        return {
+            processed: false,
+            reason: "external_reference_mismatch",
+        };
+    }
+
+    // Confere valor e moeda antes de qualquer movimentação.
+    const paymentAmount = Number(
+        paymentInfo.transaction_amount
+    );
+
+    const orderAmount = Number(order.total);
+
+    const paymentCurrency = String(
+        paymentInfo.currency_id || ""
+    ).toUpperCase();
+
+    if (
+        !Number.isFinite(paymentAmount) ||
+        !Number.isFinite(orderAmount) ||
+        Math.abs(paymentAmount - orderAmount) > 0.01 ||
+        paymentCurrency !== "BRL"
+    ) {
+        await markPaymentForManualReview(
+            orderId,
+            "payment_amount_or_currency_mismatch",
+            paymentInfo
+        );
+
+        return {
+            processed: false,
+            reason: "payment_amount_or_currency_mismatch",
+        };
+    }
+
+    // Confere se o pedido já possui outro pagamento associado.
+    if (
+        order.paymentId &&
+        String(order.paymentId) !== String(paymentInfo.id)
+    ) {
+        await markPaymentForManualReview(
+            orderId,
+            "different_payment_id",
+            paymentInfo
+        );
+
+        return {
+            processed: false,
+            reason: "different_payment_id",
+        };
+    }
+
+    const paymentStatus = String(
+        paymentInfo.status || ""
+    ).toLowerCase();
+
+    // Pagamento aprovado: consome a reserva.
+    if (paymentStatus === "approved") {
+        const settlementResult =
+            await settleApprovedOrder(
+                orderId,
+                paymentInfo
+            );
+
+        logger.info(
+            "Pagamento aprovado reconciliado.",
+            {
+                orderId,
+                paymentId: paymentInfo.id,
+                settlementResult,
+            }
+        );
+
+        return {
+            processed: true,
+            result: settlementResult,
+        };
+    }
+
+    // Pagamento já rejeitado ou cancelado.
+    if (
+        paymentStatus === "rejected" ||
+        paymentStatus === "cancelled"
+    ) {
+        const releaseResult =
+            await releaseOrderReservation(
+                orderId,
+                `payment_${paymentStatus}`,
+                paymentStatus,
+                "cancelled"
+            );
+
+        return {
+            processed: true,
+            result: releaseResult,
+        };
+    }
+
+    // Estorno ou contestação: nunca liberar automaticamente.
+    if (
+        paymentStatus === "refunded" ||
+        paymentStatus === "charged_back" ||
+        paymentStatus === "in_mediation"
+    ) {
+        await markPaymentForManualReview(
+            orderId,
+            `payment_${paymentStatus}`,
+            paymentInfo
+        );
+
+        return {
+            processed: false,
+            reason: `payment_${paymentStatus}`,
+        };
+    }
+
+    // Pagamento pendente: solicita cancelamento.
+    if (
+        paymentStatus === "pending" ||
+        paymentStatus === "in_process" ||
+        paymentStatus === "authorized"
+    ) {
+        const paymentId = String(paymentInfo.id);
+
+        try {
+            await axios.put(
+                `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+                {
+                    status: "cancelled",
+                },
+                {
+                    headers: {
+                        Authorization:
+                            `Bearer ${MERCADOPAGO_ACCESS_TOKEN.value()}`,
+
+                        "Content-Type": "application/json",
+                    },
+
+                    timeout: 15000,
+                }
+            );
+        } catch (error) {
+            // A tentativa pode falhar porque o pagamento
+            // mudou de estado durante a operação.
+            // Consultamos novamente antes de decidir.
+            logger.warn(
+                "Não foi possível confirmar o cancelamento imediatamente.",
+                {
+                    orderId,
+                    paymentId,
+                    status: error?.response?.status,
+                }
+            );
+        }
+
+        // Confirma o estado diretamente na API.
+        const confirmation = await axios.get(
+            `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+            {
+                headers: {
+                    Authorization:
+                        `Bearer ${MERCADOPAGO_ACCESS_TOKEN.value()}`,
+                },
+
+                timeout: 15000,
+            }
+        );
+
+        const confirmedPayment = confirmation.data;
+
+        const confirmedStatus = String(
+            confirmedPayment.status || ""
+        ).toLowerCase();
+
+        if (
+            confirmedStatus === "approved"
+        ) {
+            const settlementResult =
+                await settleApprovedOrder(
+                    orderId,
+                    confirmedPayment
+                );
+
+            return {
+                processed: true,
+                result: settlementResult,
+            };
+        }
+
+        if (
+            confirmedStatus === "cancelled" ||
+            confirmedStatus === "rejected"
+        ) {
+            const releaseResult =
+                await releaseOrderReservation(
+                    orderId,
+                    `payment_${confirmedStatus}`,
+                    confirmedStatus,
+                    "cancelled"
+                );
+
+            return {
+                processed: true,
+                result: releaseResult,
+            };
+        }
+
+        // Se o Mercado Pago ainda não confirmou o cancelamento,
+        // a reserva permanece ativa para nova tentativa.
+        return {
+            processed: false,
+            reason: "payment_cancellation_not_confirmed",
+            paymentStatus: confirmedStatus,
+        };
+    }
+
+    // Qualquer status desconhecido permanece para nova análise.
+    logger.warn(
+        "Status de pagamento não tratado pela reconciliação.",
+        {
+            orderId,
+            paymentId: paymentInfo.id,
+            paymentStatus,
+        }
+    );
+
+    return {
+        processed: false,
+        reason: "unhandled_payment_status",
+        paymentStatus,
+    };
+}
+
+
+// ============================================================
+// AGENDAMENTO DA RECONCILIAÇÃO
+// ============================================================
+
+exports.reconciliarPagamentos = onSchedule(
+    {
+        schedule: "every 5 minutes",
+        timeZone: "America/Sao_Paulo",
+        region: "southamerica-east1",
+        secrets: [MERCADOPAGO_ACCESS_TOKEN],
+    },
+    async () => {
+        const db = getFirestore();
+        const now = Timestamp.now();
+
+        const pageSize = 50;
+        const maxOrdersPerExecution = 200;
+
+        let lastDocument = null;
+        let processedCount = 0;
+        let errorCount = 0;
+
+        logger.info(
+            "Iniciando reconciliação de pagamentos."
+        );
+
+        while (
+            processedCount < maxOrdersPerExecution
+        ) {
+            let query = db
+                .collection("orders")
+                .where(
+                    "reservation.status",
+                    "==",
+                    "active"
+                )
+                .where(
+                    "reservation.expiresAt",
+                    "<=",
+                    now
+                )
+                .orderBy(
+                    "reservation.expiresAt",
+                    "asc"
+                )
+                .limit(pageSize);
+
+            if (lastDocument) {
+                query = query.startAfter(lastDocument);
+            }
+
+            const snapshot = await query.get();
+
+            if (snapshot.empty) {
+                break;
+            }
+
+            for (const orderDoc of snapshot.docs) {
+                try {
+                    await reconcileExpiredOrder(
+                        orderDoc.id,
+                        orderDoc.data()
+                    );
+                } catch (error) {
+                    errorCount += 1;
+
+                    logger.error(
+                        "Erro ao reconciliar pedido.",
+                        {
+                            orderId: orderDoc.id,
+                            message: error?.message,
+                            status: error?.response?.status,
+                            responseData:
+                                error?.response?.data,
+                        }
+                    );
+                }
+
+                processedCount += 1;
+            }
+
+            lastDocument =
+                snapshot.docs[snapshot.docs.length - 1];
+
+            if (
+                snapshot.size < pageSize ||
+                processedCount >= maxOrdersPerExecution
+            ) {
+                break;
+            }
+        }
+
+        logger.info(
+            "Reconciliação finalizada.",
+            {
+                processedCount,
+                errorCount,
+            }
+        );
+    }
+);
+
 
 
 // ============================================================
