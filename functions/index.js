@@ -2788,13 +2788,17 @@ exports.reconciliarPagamentos = onSchedule(
         timeZone: "America/Sao_Paulo",
         region: "southamerica-east1",
         secrets: [MERCADOPAGO_ACCESS_TOKEN],
+
+        timeoutSeconds: 540,
+        memory: "512MiB",
+        maxInstances: 1,
     },
     async () => {
         const db = getFirestore();
         const now = Timestamp.now();
 
-        const pageSize = 50;
-        const maxOrdersPerExecution = 200;
+        const pageSize = 8;
+        const maxOrdersPerExecution = 8;
 
         let lastDocument = null;
         let processedCount = 0;
