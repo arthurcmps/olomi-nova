@@ -56,6 +56,41 @@ export function BRL(value) {
 }
 
 /**
+ * Verifica se o produto possui uma promoção válida.
+ * A promoção precisa ser maior que zero e menor que o preço normal.
+ */
+export function isProductOnPromotion(product = {}) {
+    const regularPrice = Number(product.price);
+    const promotionalPrice = Number(product.promotionalPrice);
+
+    return (
+        Number.isFinite(regularPrice) &&
+        regularPrice > 0 &&
+        Number.isFinite(promotionalPrice) &&
+        promotionalPrice > 0 &&
+        promotionalPrice < regularPrice
+    );
+}
+
+/**
+ * Retorna o preço efetivo do produto.
+ * Se não houver promoção válida, utiliza o preço normal.
+ */
+export function getEffectiveProductPrice(product = {}) {
+    const regularPrice = Number(product.price);
+
+    if (!Number.isFinite(regularPrice) || regularPrice < 0) {
+        return 0;
+    }
+
+    if (isProductOnPromotion(product)) {
+        return Number(product.promotionalPrice);
+    }
+
+    return regularPrice;
+}
+
+/**
  * Displays a toast notification using SweetAlert2.
  * Assumes SweetAlert2 library is loaded on the page.
  * @param {string} message - The message to display.

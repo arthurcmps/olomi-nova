@@ -1,6 +1,12 @@
 import { db } from './firebase.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js';
-import { BRL, cartStore, showToast } from './utils.js';
+import {
+    BRL,
+    cartStore,
+    showToast,
+    getEffectiveProductPrice,
+    isProductOnPromotion
+} from './utils.js';
 
 const productDetailEl = document.getElementById('product-detail');
 let currentProduct = null;
@@ -56,8 +62,11 @@ function renderProduct(product) {
     const images = getProductImages(product);
     const mainImage = images[0] || '';
     const stock = Math.max(0, Number(product.stock || 0));
-    const price = Number(product.price || 0);
-    const oldPrice = getOldPrice(product);
+    const price = getEffectiveProductPrice(product);
+
+    const oldPrice = isProductOnPromotion(product)
+        ? Number(product.price)
+        : getOldPrice(product);
     const outOfStock = stock <= 0;
 
     const thumbs = images.length > 1
@@ -184,12 +193,13 @@ function bindProductInteractions(product, stock) {
         }
 
         if (existingItem) {
+            existingItem.price = getEffectiveProductPrice(product);
             existingItem.qty = existingQty + selectedQuantity;
         } else {
             cart.push({
                 id: product.id,
                 name: product.name,
-                price: Number(product.price || 0),
+                price: getEffectiveProductPrice(product),
                 qty: selectedQuantity,
                 stock,
                 imageUrl: getProductImages(product)[0] || null

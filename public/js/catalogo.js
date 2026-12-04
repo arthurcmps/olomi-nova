@@ -14,7 +14,9 @@ import {
     BRL,
     cartStore,
     showToast,
-    escapeHTML
+    escapeHTML,
+    getEffectiveProductPrice,
+    isProductOnPromotion
 } from './utils.js';
 
 // --- SELEÇÃO DOS ELEMENTOS ---
@@ -37,8 +39,11 @@ function handleAddToCart(productId, button) {
 
     const cart = cartStore.get();
     const existingItem = cart.find(item => item.id === productId);
+    const effectivePrice = getEffectiveProductPrice(product);
 
     if (existingItem) {
+        existingItem.price = effectivePrice;
+
         if (existingItem.qty < product.stock) {
             existingItem.qty++;
             showToast(`${product.name} adicionado ao carrinho!`, 'success');
@@ -47,11 +52,6 @@ function handleAddToCart(productId, button) {
             return;
         }
     } else {
-        const effectivePrice =
-            Number(product.promotionalPrice) > 0 &&
-                Number(product.promotionalPrice) < Number(product.price)
-                ? Number(product.promotionalPrice)
-                : Number(product.price || 0);
 
         cart.push({
             id: product.id,
@@ -118,17 +118,14 @@ function render(list) {
 
         const buttonDisabled = isOutOfStock ? 'disabled' : '';
 
-        const hasPromo =
-            p.promotionalPrice &&
-            p.promotionalPrice > 0;
+        const hasPromo = isProductOnPromotion(p);
+
 
         const promoBadgeHtml = hasPromo
             ? `<div class="promo-badge">PROMOÇÃO</div>`
             : '';
 
-        const currentPrice = hasPromo
-            ? Number(p.promotionalPrice)
-            : Number(p.price || 0);
+        const currentPrice = getEffectiveProductPrice(p);
 
         const priceHtml = hasPromo
             ? `
