@@ -368,11 +368,16 @@ async function settleApprovedOrder(orderId, paymentInfo) {
         }
 
         // Confere a reserva do cupom.
+        const reservedCouponUses = couponRef
+            ? Number(couponDoc?.data()?.reservado ?? 0)
+            : 0;
+
         if (
             couponRef &&
             (
                 !couponDoc?.exists ||
-                Number(couponDoc.data()?.reservado || 0) < 1
+                !Number.isFinite(reservedCouponUses) ||
+                reservedCouponUses < 1
             )
         ) {
             transaction.update(orderRef, {
@@ -427,6 +432,40 @@ async function settleApprovedOrder(orderId, paymentInfo) {
     });
 }
 
+// ============================================================
+// ATUALIZA METADADOS DO PAGAMENTO SEM SOBRESCREVER O WEBHOOK
+// ============================================================
+
+async function updatePaymentMetadataIfUnprocessed(
+    orderRef,
+    updates
+) {
+    const db = getFirestore();
+
+    return db.runTransaction(async (transaction) => {
+        const orderDoc = await transaction.get(orderRef);
+
+        if (!orderDoc.exists) {
+            return false;
+        }
+
+        const order = orderDoc.data();
+
+        // Só atualiza enquanto o pedido ainda aguarda
+        // o primeiro registro do resultado do pagamento.
+        if (
+            order.status !== "pending" ||
+            order.reservation?.status !== "active" ||
+            order.paymentStatus !== "creating"
+        ) {
+            return false;
+        }
+
+        transaction.update(orderRef, updates);
+
+        return true;
+    });
+}
 
 // ============================================================
 // ATUALIZAÇÃO SERVERLESS DE DASHBOARD E CRM
@@ -1360,10 +1399,13 @@ exports.createorder = onCall(
                 // Não liberar a reserva aqui:
                 // a solicitação pode ter sido processada pelo Mercado Pago
                 // mesmo que a resposta não tenha chegado ao servidor.
-                await orderRef.update({
-                    paymentStatus: "creation_unknown",
-                    paymentErrorAt: Timestamp.now(),
-                });
+                await updatePaymentMetadataIfUnprocessed(
+                    orderRef,
+                    {
+                        paymentStatus: "creation_unknown",
+                        paymentErrorAt: Timestamp.now(),
+                    }
+                );
 
                 throw new HttpsError(
                     "aborted",
@@ -1376,16 +1418,22 @@ exports.createorder = onCall(
             // O status do pedido continua pending até a confirmação segura.
             // ============================================================
 
-            await orderRef.update({
-                paymentId: mpResponse.id || null,
-                paymentStatus: String(
-                    mpResponse.status || "pending"
-                ),
-                paymentDetail: String(
-                    mpResponse.status_detail || ""
-                ),
-                paymentUpdatedAt: Timestamp.now(),
-            });
+            await updatePaymentMetadataIfUnprocessed(
+                orderRef,
+                {
+                    paymentId: mpResponse.id || null,
+
+                    paymentStatus: String(
+                        mpResponse.status || "pending"
+                    ),
+
+                    paymentDetail: String(
+                        mpResponse.status_detail || ""
+                    ),
+
+                    paymentUpdatedAt: Timestamp.now(),
+                }
+            );
 
             return {
                 status: "success",
