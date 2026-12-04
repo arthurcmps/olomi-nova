@@ -66,6 +66,368 @@ function getEffectiveProductPrice(product = {}) {
         : regularPrice;
 }
 
+
+// ============================================================
+// CONTROLE DE RESERVAS DE PEDIDOS
+// ============================================================
+
+function aggregateOrderItems(items) {
+    const quantities = new Map();
+
+    if (!Array.isArray(items) || items.length === 0) {
+        throw new Error("INVALID_ORDER_ITEMS");
+    }
+
+    for (const item of items) {
+        const id = String(item?.id || "").trim();
+        const qty = Number(item?.qty || 0);
+
+        if (
+            !id ||
+            !Number.isInteger(qty) ||
+            qty <= 0
+        ) {
+            throw new Error("INVALID_ORDER_ITEMS");
+        }
+
+        quantities.set(
+            id,
+            (quantities.get(id) || 0) + qty
+        );
+    }
+
+    return Array.from(
+        quantities,
+        ([id, qty]) => ({ id, qty })
+    );
+}
+
+
+// ============================================================
+// LIBERA RESERVA DE ESTOQUE E CUPOM
+// ============================================================
+
+async function releaseOrderReservation(
+    orderId,
+    reason = "payment_not_completed",
+    paymentStatus = null
+) {
+    const db = getFirestore();
+    const orderRef = db.collection("orders").doc(orderId);
+
+    return db.runTransaction(async (transaction) => {
+        const orderDoc = await transaction.get(orderRef);
+
+        if (!orderDoc.exists) {
+            return {
+                released: false,
+                reason: "order_not_found",
+            };
+        }
+
+        const order = orderDoc.data();
+
+        // Impede liberação duplicada.
+        if (order.reservation?.status !== "active") {
+            return {
+                released: false,
+                reason: "reservation_not_active",
+            };
+        }
+
+        const items = aggregateOrderItems(order.items);
+
+        const productRefs = items.map((item) =>
+            db.collection("products").doc(item.id)
+        );
+
+        const productDocs = productRefs.length
+            ? await transaction.getAll(...productRefs)
+            : [];
+
+        const couponCode = String(
+            order.cupomUsado || ""
+        ).trim().toUpperCase();
+
+        const couponRef = couponCode
+            ? db.collection("coupons").doc(couponCode)
+            : null;
+
+        const couponDoc = couponRef
+            ? await transaction.get(couponRef)
+            : null;
+
+        // Valida todos os contadores antes de escrever.
+        for (let i = 0; i < productDocs.length; i++) {
+            const productDoc = productDocs[i];
+            const reservedStock = Number(
+                productDoc.data()?.reservedStock || 0
+            );
+
+            if (
+                !productDoc.exists ||
+                !Number.isFinite(reservedStock) ||
+                reservedStock < items[i].qty
+            ) {
+                transaction.update(orderRef, {
+                    "reservation.status": "review_required",
+                    "reservation.reviewReason":
+                        "reserved_stock_inconsistent",
+                    "reservation.reviewAt": Timestamp.now(),
+                });
+
+                return {
+                    released: false,
+                    reason: "reserved_stock_inconsistent",
+                };
+            }
+        }
+
+        if (
+            couponRef &&
+            (
+                !couponDoc?.exists ||
+                !Number.isFinite(
+                    Number(couponDoc.data()?.reservado || 0)
+                ) ||
+                Number(couponDoc.data()?.reservado || 0) < 1
+            )
+        ) {
+            transaction.update(orderRef, {
+                "reservation.status": "review_required",
+                "reservation.reviewReason":
+                    "reserved_coupon_inconsistent",
+                "reservation.reviewAt": Timestamp.now(),
+            });
+
+            return {
+                released: false,
+                reason: "reserved_coupon_inconsistent",
+            };
+        }
+
+        // Libera estoque reservado.
+        for (let i = 0; i < productDocs.length; i++) {
+            transaction.update(productRefs[i], {
+                reservedStock: FieldValue.increment(
+                    -items[i].qty
+                ),
+            });
+        }
+
+        // Libera o uso reservado do cupom.
+        if (couponRef) {
+            transaction.update(couponRef, {
+                reservado: FieldValue.increment(-1),
+            });
+        }
+
+        const orderUpdate = {
+            "reservation.status": "released",
+            "reservation.releasedAt": Timestamp.now(),
+            "reservation.releaseReason": reason,
+        };
+
+        if (paymentStatus) {
+            orderUpdate.paymentStatus = paymentStatus;
+        }
+
+        transaction.update(orderRef, orderUpdate);
+
+        return {
+            released: true,
+            reason,
+        };
+    });
+}
+
+
+// ============================================================
+// CONFIRMA PAGAMENTO E CONSOME A RESERVA
+// ============================================================
+
+async function settleApprovedOrder(orderId, paymentInfo) {
+    const db = getFirestore();
+    const orderRef = db.collection("orders").doc(orderId);
+
+    return db.runTransaction(async (transaction) => {
+        const orderDoc = await transaction.get(orderRef);
+
+        if (!orderDoc.exists) {
+            return {
+                settled: false,
+                reason: "order_not_found",
+            };
+        }
+
+        const order = orderDoc.data();
+
+        // Idempotência: não baixa estoque duas vezes.
+        if (
+            order.status === "paid" &&
+            order.reservation?.status === "consumed"
+        ) {
+            return {
+                settled: true,
+                alreadySettled: true,
+            };
+        }
+
+        // Pagamento aprovado sem reserva ativa:
+        // não podemos garantir que ainda exista estoque.
+        if (
+            order.reservation?.status !== "active" ||
+            order.status === "cancelled"
+        ) {
+            transaction.update(orderRef, {
+                status: "payment_review_required",
+                paymentStatus: "approved",
+                paymentId: String(paymentInfo.id),
+                paymentDetail:
+                    String(paymentInfo.status_detail || ""),
+                paymentReviewReason:
+                    "reservation_not_active",
+                paymentReviewAt: Timestamp.now(),
+            });
+
+            return {
+                settled: false,
+                reason: "reservation_not_active",
+            };
+        }
+
+        const items = aggregateOrderItems(order.items);
+
+        const productRefs = items.map((item) =>
+            db.collection("products").doc(item.id)
+        );
+
+        const productDocs = productRefs.length
+            ? await transaction.getAll(...productRefs)
+            : [];
+
+        const couponCode = String(
+            order.cupomUsado || ""
+        ).trim().toUpperCase();
+
+        const couponRef = couponCode
+            ? db.collection("coupons").doc(couponCode)
+            : null;
+
+        const couponDoc = couponRef
+            ? await transaction.get(couponRef)
+            : null;
+
+        // Confere estoque físico e reservado.
+        for (let i = 0; i < productDocs.length; i++) {
+            const productDoc = productDocs[i];
+
+            if (!productDoc.exists) {
+                transaction.update(orderRef, {
+                    status: "payment_review_required",
+                    paymentStatus: "approved",
+                    paymentId: String(paymentInfo.id),
+                    paymentReviewReason:
+                        "product_not_found",
+                    paymentReviewAt: Timestamp.now(),
+                });
+
+                return {
+                    settled: false,
+                    reason: "product_not_found",
+                };
+            }
+
+            const product = productDoc.data();
+
+            const stock = Number(product.stock || 0);
+            const reservedStock = Number(
+                product.reservedStock || 0
+            );
+
+            if (
+                !Number.isFinite(stock) ||
+                !Number.isFinite(reservedStock) ||
+                stock < items[i].qty ||
+                reservedStock < items[i].qty
+            ) {
+                transaction.update(orderRef, {
+                    status: "payment_review_required",
+                    paymentStatus: "approved",
+                    paymentId: String(paymentInfo.id),
+                    paymentReviewReason:
+                        "insufficient_inventory",
+                    paymentReviewAt: Timestamp.now(),
+                });
+
+                return {
+                    settled: false,
+                    reason: "insufficient_inventory",
+                };
+            }
+        }
+
+        // Confere a reserva do cupom.
+        if (
+            couponRef &&
+            (
+                !couponDoc?.exists ||
+                Number(couponDoc.data()?.reservado || 0) < 1
+            )
+        ) {
+            transaction.update(orderRef, {
+                status: "payment_review_required",
+                paymentStatus: "approved",
+                paymentId: String(paymentInfo.id),
+                paymentReviewReason:
+                    "reserved_coupon_inconsistent",
+                paymentReviewAt: Timestamp.now(),
+            });
+
+            return {
+                settled: false,
+                reason: "reserved_coupon_inconsistent",
+            };
+        }
+
+        // Baixa estoque físico e remove a reserva.
+        for (let i = 0; i < productDocs.length; i++) {
+            transaction.update(productRefs[i], {
+                stock: FieldValue.increment(-items[i].qty),
+                reservedStock: FieldValue.increment(-items[i].qty),
+            });
+        }
+
+        // Transforma o cupom reservado em uso confirmado.
+        if (couponRef) {
+            transaction.update(couponRef, {
+                reservado: FieldValue.increment(-1),
+                usado: FieldValue.increment(1),
+            });
+        }
+
+        // Confirma o pedido.
+        transaction.update(orderRef, {
+            status: "paid",
+            paymentStatus: "approved",
+            paymentId: String(paymentInfo.id),
+            paymentDetail:
+                String(paymentInfo.status_detail || ""),
+            paymentUpdatedAt: Timestamp.now(),
+            paidAt: Timestamp.now(),
+
+            "reservation.status": "consumed",
+            "reservation.consumedAt": Timestamp.now(),
+        });
+
+        return {
+            settled: true,
+            alreadySettled: false,
+        };
+    });
+}
+
+
 // ============================================================
 // ATUALIZAÇÃO SERVERLESS DE DASHBOARD E CRM
 // ============================================================
