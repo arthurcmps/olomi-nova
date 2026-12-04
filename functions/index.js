@@ -1319,6 +1319,12 @@ exports.createorder = onCall(
                             createdAt: Timestamp.now(),
                         },
 
+                        // Controle individual da próxima tentativa de reconciliação.
+                        reconciliation: {
+                            nextAttemptAt: reservationExpiresAt,
+                            notFoundCount: 0,
+                        },
+
                         createdAt: Timestamp.now(),
                     };
 
@@ -2445,6 +2451,52 @@ async function registerPaymentNotFound(orderId) {
     });
 }
 
+// ============================================================
+// AGENDA A PRÓXIMA TENTATIVA DE RECONCILIAÇÃO
+// ============================================================
+
+async function scheduleNextReconciliationAttempt(orderId) {
+    const db = getFirestore();
+
+    const orderRef = db
+        .collection("orders")
+        .doc(orderId);
+
+    const now = Date.now();
+
+    const nextAttemptAt = Timestamp.fromMillis(
+        now + 5 * 60 * 1000
+    );
+
+    return db.runTransaction(async (transaction) => {
+        const orderDoc = await transaction.get(orderRef);
+
+        if (!orderDoc.exists) {
+            return false;
+        }
+
+        const order = orderDoc.data();
+
+        const expiresAt =
+            order.reservation?.expiresAt?.toMillis?.();
+
+        if (
+            order.reservation?.status !== "active" ||
+            order.status !== "pending" ||
+            !expiresAt ||
+            now < expiresAt
+        ) {
+            return false;
+        }
+
+        transaction.update(orderRef, {
+            "reconciliation.nextAttemptAt": nextAttemptAt,
+            "reconciliation.lastAttemptAt": Timestamp.fromMillis(now),
+        });
+
+        return true;
+    });
+}
 
 // ============================================================
 // PROCESSA UM PEDIDO EXPIRADO
@@ -2456,6 +2508,16 @@ async function reconcileExpiredOrder(orderId, orderData) {
     const orderRef = db
         .collection("orders")
         .doc(orderId);
+
+    const scheduled =
+        await scheduleNextReconciliationAttempt(orderId);
+
+    if (!scheduled) {
+        return {
+            processed: false,
+            reason: "order_not_eligible",
+        };
+    }
 
     const order = {
         ...orderData,
