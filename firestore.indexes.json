@@ -9,6 +9,20 @@
           "order": "ASCENDING"
         },
         {
+          "fieldPath": "reconciliation.nextAttemptAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "orders",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "reservation.status",
+          "order": "ASCENDING"
+        },
+        {
           "fieldPath": "reservation.expiresAt",
           "order": "ASCENDING"
         }
