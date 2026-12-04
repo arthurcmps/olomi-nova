@@ -21,6 +21,33 @@ const MERCADOPAGO_ACCESS_TOKEN = defineSecret("MERCADOPAGO_ACCESS_TOKEN");
 const SUPERFRETE_TOKEN = defineSecret("SUPERFRETE_TOKEN");
 
 // ============================================================
+// PREÇO EFETIVO DO PRODUTO
+// ============================================================
+
+function getEffectiveProductPrice(product = {}) {
+    const regularPrice = Number(product.price || 0);
+    const promotionalPrice = Number(
+        product.promotionalPrice || 0
+    );
+
+    if (
+        !Number.isFinite(regularPrice) ||
+        regularPrice < 0
+    ) {
+        return null;
+    }
+
+    const hasValidPromotion =
+        Number.isFinite(promotionalPrice) &&
+        promotionalPrice > 0 &&
+        promotionalPrice < regularPrice;
+
+    return hasValidPromotion
+        ? promotionalPrice
+        : regularPrice;
+}
+
+// ============================================================
 // ATUALIZAÇÃO SERVERLESS DE DASHBOARD E CRM
 // ============================================================
 
@@ -535,9 +562,7 @@ exports.createorder = onCall(
                                 productDoc.data();
 
                             const price =
-                                Number(
-                                    product.price || 0
-                                );
+                                getEffectiveProductPrice(product);
 
                             const stock =
                                 Number(
@@ -1223,9 +1248,7 @@ exports.calcularfrete = onCall(
                     cartItem.qty;
 
                 const price =
-                    Number(
-                        product.price || 0
-                    );
+                    getEffectiveProductPrice(product);
 
                 const weight =
                     Number(
@@ -1679,9 +1702,7 @@ exports.validarcupom = onCall(
                     productDoc.data();
 
                 const price =
-                    Number(
-                        product.price || 0
-                    );
+                    getEffectiveProductPrice(product);
 
                 if (
                     !Number.isFinite(price) ||
